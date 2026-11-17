@@ -1,0 +1,463 @@
+/* ==========================================================================
+   ARCHEN — VISUAL DIRECTION: "THE SENSOR'S EYE"
+   Theme Tokens & Instrument Style Rules
+   ========================================================================== */
+
+:root {
+  /* 4. Color Tokens (Strictly per Section 4) */
+  --vacuum: #04060A;                  /* Page, canvas background */
+  --plate: rgba(10, 14, 19, 0.85);    /* The evidence plate only (85% black) */
+  --hairline: #2A323B;                /* Borders, rules, inactive ticks (1px) */
+  --ink: #E7EAEE;                     /* Primary text */
+  --ink-2: #8C96A1;                   /* Secondary text, provenance line */
+  --instrument: #CFE3F0;              /* Geometry only (footprints, graticule, orbit) */
+
+  /* Column Ramp (Methane enhancement only, monotonic luminance, colorblind-safe) */
+  --ramp-0: #1A1034;
+  --ramp-1: #5B1A6B;
+  --ramp-2: #B3345A;
+  --ramp-3: #F0702B;
+  --ramp-4: #FFE27A;
+  --ramp-5: #FFF8E1;
+
+  /* Typography */
+  --font-text: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hanken Grotesk", Helvetica, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", "Cascadia Code", Menlo, monospace;
+}
+
+/* Base Reset & Zero-Radius Strict Enforcement */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border-radius: 0 !important; /* Rule 7: Zero radius everywhere */
+  box-shadow: none !important;  /* Rule 7: No shadows */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html, body, #root {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--vacuum);
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+/* ==========================================================================
+   FRAME FURNITURE (Section 6)
+   ========================================================================== */
+
+.instrument-viewport {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--vacuum);
+}
+
+/* Graticule Margins (Real Lat/Lon coordinates) */
+.graticule-margin {
+  position: absolute;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-2);
+  z-index: 20;
+}
+
+.graticule-top {
+  top: 0;
+  left: 4vw;
+  right: 4vw;
+  height: 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.graticule-left {
+  top: 24px;
+  left: 0;
+  width: 4vw;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-right: 6px;
+  border-right: 1px solid var(--hairline);
+}
+
+.graticule-bottom {
+  bottom: 0;
+  left: 4vw;
+  right: 4vw;
+  height: 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid var(--hairline);
+}
+
+.graticule-right {
+  top: 24px;
+  right: 0;
+  width: 4vw;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-left: 6px;
+  border-left: 1px solid var(--hairline);
+}
+
+.tick-mark {
+  color: var(--hairline);
+  font-weight: 300;
+}
+
+.tick-mark.active {
+  color: var(--instrument);
+}
+
+/* Top Header Bar */
+.instrument-header {
+  position: absolute;
+  top: 32px;
+  left: 5vw;
+  right: 5vw;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  z-index: 30;
+  pointer-events: auto;
+}
+
+.wordmark {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.35em;
+  color: var(--ink);
+  text-transform: uppercase;
+}
+
+.status-strip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  letter-spacing: 0.05em;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* Provenance Line (Bottom, Section 2.5) */
+.provenance-line {
+  position: absolute;
+  bottom: 30px;
+  left: 5vw;
+  right: 5vw;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  letter-spacing: 0.06em;
+  z-index: 30;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+
+.provenance-signature {
+  color: var(--instrument);
+  opacity: 0.85;
+}
+
+/* ==========================================================================
+   ALTIMETER / TIME RULER (Section 6 & 7)
+   ========================================================================== */
+
+.altimeter-container {
+  position: absolute;
+  left: 5vw;
+  top: 100px;
+  bottom: 80px;
+  width: 50px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-2);
+  pointer-events: auto;
+}
+
+.altimeter-track {
+  position: relative;
+  flex: 1;
+  width: 1px;
+  background-color: var(--hairline);
+  margin-left: 24px;
+}
+
+.altimeter-marker {
+  position: absolute;
+  left: -20px;
+  width: 42px;
+  height: 1px;
+  background-color: var(--instrument);
+  transition: top 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.altimeter-label {
+  position: absolute;
+  left: -48px;
+  top: -7px;
+  font-size: 10px;
+  color: var(--instrument);
+  font-weight: 400;
+}
+
+.altimeter-tick {
+  position: absolute;
+  left: -4px;
+  width: 9px;
+  height: 1px;
+  background-color: var(--hairline);
+}
+
+.altimeter-tick.major {
+  left: -8px;
+  width: 17px;
+  background-color: var(--ink-2);
+}
+
+/* ==========================================================================
+   HEADLINE & TEXT BLOCKS (Section 2.8: At most 28 words per screen)
+   ========================================================================== */
+
+.text-stage {
+  position: absolute;
+  top: 18vh;
+  left: 10vw;
+  width: 32vw;
+  max-width: 440px;
+  z-index: 30;
+  pointer-events: auto;
+}
+
+.text-stage button,
+.text-stage .instrument-action {
+  pointer-events: auto;
+}
+
+.headline-text {
+  font-weight: 300;
+  font-size: clamp(26px, 3.2vw, 48px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-bottom: 16px;
+}
+
+.sub-text {
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+/* Scan Reveal Animation (Section 8) */
+.scan-reveal {
+  position: relative;
+  display: inline-block;
+  clip-path: inset(0 0 0 0);
+  animation: scanWipe 0.6s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@keyframes scanWipe {
+  0% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.2;
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   RETICLE (Section 7.3: Registration marks, used once at lock-on)
+   ========================================================================== */
+
+.reticle-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 25;
+  transition: all 0.4s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.reticle-corner {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-color: var(--instrument);
+  border-style: solid;
+}
+
+.reticle-tl { top: -4px; left: -4px; border-width: 1px 0 0 1px; }
+.reticle-tr { top: -4px; right: -4px; border-width: 1px 1px 0 0; }
+.reticle-bl { bottom: -4px; left: -4px; border-width: 0 0 1px 1px; }
+.reticle-br { bottom: -4px; right: -4px; border-width: 0 1px 1px 0; }
+
+/* ==========================================================================
+   EVIDENCE PLATE (Section 7.4: 85% black, 1px border, square corners)
+   ========================================================================== */
+
+.evidence-plate {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 440px;
+  max-width: 90vw;
+  background-color: var(--plate);
+  border-left: 1px solid var(--hairline);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.35s cubic-bezier(0.2, 0, 0, 1);
+  pointer-events: auto;
+}
+
+.evidence-plate.open {
+  transform: translateX(0);
+}
+
+.plate-header {
+  padding: 24px 28px;
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.plate-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.plate-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px;
+}
+
+.plate-section {
+  margin-bottom: 32px;
+}
+
+.plate-section-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--ink-2);
+  text-transform: uppercase;
+  margin-bottom: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.plate-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.plate-data-table th, 
+.plate-data-table td {
+  padding: 6px 0;
+  text-align: left;
+  border-bottom: 1px solid rgba(42, 50, 59, 0.4);
+}
+
+.plate-data-table th {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.plate-data-table td {
+  color: var(--ink);
+}
+
+/* ==========================================================================
+   BUTTONS & ACTIONS (Section 7.6: Rectangular, 1px border, inverts on hover)
+   ========================================================================== */
+
+.instrument-action {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--hairline);
+  padding: 8px 16px;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.15s linear, color 0.15s linear, border-color 0.15s linear;
+}
+
+.instrument-action:hover,
+.instrument-action:focus-visible {
+  background-color: var(--ink);
+  color: var(--vacuum);
+  border-color: var(--ink);
+}
+
+.instrument-action.active {
+  border-color: var(--instrument);
+  color: var(--instrument);
+}
+
+/* Pass Navigation Strip */
+.pass-controls {
+  position: absolute;
+  bottom: 64px;
+  left: 10vw;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 35;
+  pointer-events: auto;
+}
+
+/* State Glyphs (Section 2.3) */
+.glyph-detected {
+  color: var(--ink);
+}
+.glyph-observed {
+  color: var(--ink-2);
+}
+.glyph-not-observable {
+  color: var(--hairline);
+}
+.glyph-failed {
+  background-color: var(--ink);
+  color: var(--vacuum);
+  padding: 0 2px;
+}

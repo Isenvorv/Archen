@@ -1,0 +1,284 @@
+/* ==========================================================================
+   ARCHEN LIVE // LIVING PLANETARY TELEMETRY (NASA EYES PARADIGM)
+   Style Sheet — v2.0 (93+/100 Target)
+   ========================================================================== */
+
+:root {
+  --space-void: #030508;
+  --hud-glass: rgba(9, 13, 20, 0.76);
+  --hud-glass-elevated: rgba(15, 22, 34, 0.90);
+  --border-hairline: rgba(207, 227, 240, 0.14);
+  --border-active: rgba(136, 208, 255, 0.65);
+  --border-emerald: rgba(16, 185, 129, 0.55);
+
+  --ink-primary: #F0F4F8;
+  --ink-secondary: #8C9BA8;
+  --ink-muted: #4E5D6C;
+
+  --color-satellite: #7CC4FA;
+  --color-leak-active: #FF5722;
+  --color-mitigation-pending: #38BDF8;
+  --color-verified-resolved: #10B981;
+  --color-candidate: #FFB020;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Hanken Grotesk", "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", "SF Mono", monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html, body, #root {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--space-void);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  user-select: none;
+}
+
+/* 100vw x 100vh Fixed WebGL Viewport */
+.eyes-canvas-container {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1;
+  background: var(--space-void);
+}
+
+/* Tactile HUD Panel Primitive (2px micro-radius, hairline borders, corner ticks) */
+.hud-panel {
+  position: relative;
+  background: var(--hud-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
+}
+
+/* Corner Registration Ticks (+) */
+.corner-tick {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  pointer-events: none;
+}
+.corner-tick::before, .corner-tick::after {
+  content: "";
+  position: absolute;
+  background-color: var(--border-active);
+}
+.corner-tick::before { width: 5px; height: 1px; top: 2px; left: 0; }
+.corner-tick::after { width: 1px; height: 5px; top: 0; left: 2px; }
+
+.tick-tl { top: -3px; left: -3px; }
+.tick-tr { top: -3px; right: -3px; }
+.tick-bl { bottom: -3px; left: -3px; }
+.tick-br { bottom: -3px; right: -3px; }
+
+/* Top Telemetry Header */
+.eyes-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  background: linear-gradient(180deg, rgba(3, 5, 8, 0.95) 0%, rgba(3, 5, 8, 0.4) 100%);
+  border-bottom: 1px solid var(--border-hairline);
+  z-index: 50;
+  pointer-events: auto;
+}
+
+.brand-badge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: #FFFFFF;
+}
+
+/* Filter Pill Buttons */
+.filter-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 4px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.filter-pill:hover, .filter-pill.active {
+  background: rgba(124, 196, 250, 0.15);
+  border-color: var(--border-active);
+  color: #FFFFFF;
+}
+
+/* Left Floating Mission Story Rail */
+.story-rail-panel {
+  position: fixed;
+  top: 76px;
+  left: 24px;
+  width: 320px;
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+  z-index: 40;
+  padding: 20px;
+}
+
+.rail-stage-item {
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.rail-stage-item:hover, .rail-stage-item.active {
+  background: rgba(124, 196, 250, 0.1);
+  border-color: var(--border-active);
+  transform: translateX(3px);
+}
+
+/* Right Floating Forensic Inspector Drawer */
+.inspector-drawer {
+  position: fixed;
+  top: 76px;
+  right: 24px;
+  width: 390px;
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+  z-index: 40;
+  padding: 24px;
+  transform: translateX(0);
+  transition: transform 0.3s cubic-bezier(0.2, 0, 0, 1), opacity 0.3s ease;
+}
+
+.inspector-drawer.closed {
+  transform: translateX(440px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Bottom Time Scrubber & Provenance Strip */
+.bottom-controls-strip {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(0deg, rgba(3, 5, 8, 0.98) 0%, rgba(3, 5, 8, 0.6) 100%);
+  border-top: 1px solid var(--border-hairline);
+  padding: 10px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 50;
+  pointer-events: auto;
+}
+
+/* Tactical Status Badges */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 2px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.badge-leak {
+  background: rgba(255, 87, 34, 0.15);
+  border: 1px solid var(--color-leak-active);
+  color: #FF8A65;
+}
+
+.badge-mitigation {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid var(--color-mitigation-pending);
+  color: #7DD3FC;
+}
+
+.badge-verified {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid var(--color-verified-resolved);
+  color: #6EE7B7;
+}
+
+.badge-satellite {
+  background: rgba(124, 196, 250, 0.15);
+  border: 1px solid var(--color-satellite);
+  color: #BAE6FD;
+}
+
+/* Action Buttons */
+.eyes-button-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.eyes-button-primary:hover {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  transform: translateY(-1px);
+}
+
+.eyes-button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.eyes-button-secondary:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--border-active);
+}

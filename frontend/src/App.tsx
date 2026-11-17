@@ -1,35 +1,50 @@
-import { useEffect, useState } from "react";
-import InstrumentRail from "./components/InstrumentRail";
-import EarthOperationsGlobe from "./components/EarthOperationsGlobe";
-import ScenarioStage from "./components/ScenarioStage";
-import DetectionsFeed from "./components/DetectionsFeed";
+import React from "react";
+import { useArchenStore } from "./state/useArchenStore";
+import { PlanetaryStage } from "./components/PlanetaryStage";
+import { TopTelemetryHeader } from "./components/TopTelemetryHeader";
+import { StoryRailPanel } from "./components/StoryRailPanel";
+import { ForensicInspectorDrawer } from "./components/ForensicInspectorDrawer";
+import { BottomTimeScrubber } from "./components/BottomTimeScrubber";
 
-export default function App() {
-  const [view, setView] = useState<"operations" | "scenarios" | "feed">("operations");
-  const [utc, setUtc] = useState(new Date());
-  const [status, setStatus] = useState<"live" | "offline">("live");
-
-  useEffect(() => {
-    const t = setInterval(() => setUtc(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    // Health check ping to backend
-    fetch("http://localhost:8000/health")
-      .then((res) => (res.ok ? setStatus("live") : setStatus("offline")))
-      .catch(() => setStatus("offline"));
-  }, []);
+export const App: React.FC = () => {
+  const {
+    selectedSatellite,
+    selectedInvestigation,
+    cameraMode,
+    timeWarpSpeed,
+    falsificationLens,
+    selectSatellite,
+    selectInvestigation,
+    setAltitude,
+  } = useArchenStore();
 
   return (
-    <div className="app">
-      <InstrumentRail view={view} setView={setView} status={status} utc={utc} />
+    <div style={{ position: "relative", width: "100vw", height: "100vh", overflow: "hidden" }}>
+      {/* 1. Underlying 3D Planetary Telemetry Engine (NASA Eyes Standard) */}
+      <PlanetaryStage
+        selectedSat={selectedSatellite}
+        selectedInvestigation={selectedInvestigation}
+        cameraMode={cameraMode}
+        timeWarp={timeWarpSpeed}
+        falsificationLens={falsificationLens}
+        onSelectSatellite={selectSatellite}
+        onSelectInvestigation={selectInvestigation}
+        onAltitudeChange={setAltitude}
+      />
 
-      <main style={{ padding: 20, flex: 1, display: "flex", flexDirection: "column" }}>
-        {view === "operations" && <EarthOperationsGlobe />}
-        {view === "scenarios" && <ScenarioStage />}
-        {view === "feed" && <DetectionsFeed />}
-      </main>
+      {/* 2. Top Tactical Telemetry Header */}
+      <TopTelemetryHeader />
+
+      {/* 3. Left Floating Mission Story Rail (5 Operational Stages) */}
+      <StoryRailPanel />
+
+      {/* 4. Right Floating Forensic Inspector Drawer */}
+      <ForensicInspectorDrawer />
+
+      {/* 5. Bottom Time Scrubber & Provenance Strip */}
+      <BottomTimeScrubber />
     </div>
   );
-}
+};
+
+export default App;
