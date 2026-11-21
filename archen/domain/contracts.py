@@ -2,10 +2,21 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
-from archen.domain.enums import CaseStatus, IngestionStatus, Provider, Verdict
+from archen.domain.enums import (
+    AnalystDecision,
+    CaseStatus,
+    ClaimLevel,
+    ClaimRung,
+    DeliveryStatus,
+    FollowUpVerdict,
+    IngestionStatus,
+    Provider,
+    Verdict,
+    WorkflowStage,
+)
 
 
 class ProviderProduct(BaseModel):
@@ -119,8 +130,137 @@ class AuditRecord(BaseModel):
     org_id: Optional[str] = None
     actor: str
     action: str
-    resource_type: str
-    resource_id: str
-    details: dict[str, Any] = Field(default_factory=dict)
-    prev_hash: str
-    event_hash: str
+    entity_type: str
+    entity_id: str
+    prev_sha256: str
+    record_sha256: str = ""
+    payload_json: str = "{}"
+
+
+# ==============================================================================
+# 6-Step Operational State Machine Models (Blueprint Section 2.2)
+# ==============================================================================
+
+class ScreeningRecord(BaseModel):
+    sensor: str                                 # "Sentinel-5P TROPOMI" | "ISS EMIT"
+    granule_id: str
+    acquisition_utc: str
+    enhancement_ppb: float
+    threshold_ppb: float = 120.0
+    passed: bool
+    footprint_bbox: List[float]                 # [min_lon, min_lat, max_lon, max_lat]
+    provider_source: str                        # "LIVE_NASA_CMR" | "LIVE_CDSE" | "LIVE_SEED"
+
+
+class ConfirmationScene(BaseModel):
+    scene_id: str
+    sensor: str = "Sentinel-2 L2A"
+    acquisition_utc: str
+    cloud_cover_pct: float
+    suitable: bool                              # True if cloud_cover_pct <= 20.0
+    visual_thumb_url: Optional[str] = None
+    swir_asset_url: Optional[str] = None
+    plume_corroborated: bool = False
+    next_expected_pass_utc: Optional[str] = None
+
+
+class ChallengeEvaluation(BaseModel):
+    era5_wind_speed_ms: float
+    era5_wind_dir_deg: float
+    wind_source: str = "LIVE_OPEN_METEO"
+    albedo_estimate: float
+    wind_alignment_delta_deg: float
+    passed_wind_gate: bool                      # True if 1.5 <= wind_speed <= 15.0 and delta <= 25 deg
+    passed_albedo_gate: bool                    # True if albedo >= 0.08
+    assigned_rung: ClaimRung
+    flux_rate_t_hr: Optional[float] = None
+    flux_uncertainty_t_hr: Optional[float] = None
+    abstention_reason: Optional[str] = None
+
+
+class AnalystReviewRecord(BaseModel):
+    decision: AnalystDecision = AnalystDecision.PENDING
+    analyst_name: Optional[str] = None
+    analyst_email: Optional[str] = None
+    notes: Optional[str] = None
+    reviewed_at_utc: Optional[str] = None
+
+
+class DeliveryReceipt(BaseModel):
+    receipt_id: str
+    case_id: str
+    channel: str                                # "LOOPBACK_WEBHOOK" | "WEBHOOK" | "RESEND_EMAIL"
+    destination: str
+    status: DeliveryStatus
+    http_status_code: Optional[int] = None
+    provider_message_id: Optional[str] = None
+    attempt_count: int = 1
+    error_detail: Optional[str] = None
+    payload_sha256: str
+    dispatched_at_utc: str
+
+
+class DocumentedActionRecord(BaseModel):
+    action_id: str
+    operator_name: str
+    action_summary: str                         # e.g. "Blowout preventer valve sealed, pressure normalized"
+    document_ref: Optional[str] = None
+    recorded_at_utc: str
+
+
+class FollowUpPassRecord(BaseModel):
+    scene_id: str
+    sensor: str
+    acquisition_utc: str
+    cloud_cover_pct: float
+    suitable: bool
+    methane_detected: bool
+    enhancement_ppb: float
+
+
+class FollowUpSummary(BaseModel):
+    verdict: FollowUpVerdict = FollowUpVerdict.AWAITING_PASS
+    suitable_observations_count: int = 0
+    required_suitable_observations: int = 3
+    status_statement: str = "Awaiting suitable post-action satellite pass."
+    passes: List[FollowUpPassRecord] = Field(default_factory=list)
+    next_pass_utc: Optional[str] = None
+
+
+class SignedEvidenceManifest(BaseModel):
+    manifest_version: str = "1.0"
+    case_id: str
+    lat: float
+    lon: float
+    stage: WorkflowStage
+    screening_granule_id: str
+    confirmation_scene_id: Optional[str] = None
+    claim_rung: ClaimRung
+    enhancement_ppb: float
+    flux_rate_t_hr: Optional[float] = None
+    era5_wind_speed_ms: float
+    era5_wind_dir_deg: float
+    analyst_decision: AnalystDecision
+    suitable_followup_count: int
+    issued_at_utc: str
+    canonical_sha256: str
+    ed25519_signature_hex: str
+    public_key_hex: str
+
+
+class OperationalCase(BaseModel):
+    case_id: str
+    title: str
+    basin: str
+    lat: float
+    lon: float
+    stage: WorkflowStage
+    screening: ScreeningRecord
+    confirmation: Optional[ConfirmationScene] = None
+    challenge: ChallengeEvaluation
+    analyst_review: AnalystReviewRecord = Field(default_factory=AnalystReviewRecord)
+    deliveries: List[DeliveryReceipt] = Field(default_factory=list)
+    documented_actions: List[DocumentedActionRecord] = Field(default_factory=list)
+    followup: FollowUpSummary = Field(default_factory=FollowUpSummary)
+    signed_manifest: SignedEvidenceManifest
+    updated_at_utc: str

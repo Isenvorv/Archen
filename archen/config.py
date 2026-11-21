@@ -1,6 +1,21 @@
 """Configuration, environment defaults, and scientific thresholds for Archen Live."""
 import os
 
+# Auto-load .env if present
+_env_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
+if os.path.exists(_env_path):
+    try:
+        with open(_env_path, "r", encoding="utf-8") as _f:
+            for _line in _f:
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _k, _v = _line.split("=", 1)
+                    _k, _v = _k.strip(), _v.strip()
+                    if _k not in os.environ:
+                        os.environ[_k] = _v
+    except Exception:
+        pass
+
 # Database
 DEFAULT_DB_PATH = os.environ.get("ARCHEN_DB", "archen_live.db")
 

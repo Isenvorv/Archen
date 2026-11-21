@@ -2,23 +2,47 @@ import React, { useState, useEffect } from "react";
 import { useArchenStore } from "../state/useArchenStore";
 
 export const BottomTimeScrubber: React.FC = () => {
-  const { timeWarpSpeed, setTimeWarp, cameraMode, setStageIndex } = useArchenStore();
-  const [clockStr, setClockStr] = useState<string>("2025-05-14 08:42:19 UTC");
+  const cases = useArchenStore((s) => s.cases);
+  const selectedCaseId = useArchenStore((s) => s.selectedCaseId);
+  const timeWarpMultiplier = useArchenStore((s) => s.timeWarpMultiplier);
+  const setTimeWarpMultiplier = useArchenStore((s) => s.setTimeWarpMultiplier);
+  const simulationTimeOffsetSec = useArchenStore((s) => s.simulationTimeOffsetSec);
+  const setSimulationTimeOffsetSec = useArchenStore((s) => s.setSimulationTimeOffsetSec);
+  const verifiedSignatures = useArchenStore((s) => s.verifiedSignatures);
+
+  const [clockStr, setClockStr] = useState<string>("");
 
   useEffect(() => {
-    let baseTime = new Date("2025-05-14T08:42:19Z").getTime();
     const timer = setInterval(() => {
-      baseTime += 1000 * timeWarpSpeed;
-      const d = new Date(baseTime);
-      setClockStr(d.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC"));
+      const now = new Date(Date.now() + simulationTimeOffsetSec * 1000);
+      setClockStr(now.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC"));
     }, 1000);
     return () => clearInterval(timer);
-  }, [timeWarpSpeed]);
+  }, [simulationTimeOffsetSec]);
+
+  const activeCase = cases.find((c) => c.case_id === selectedCaseId) || cases[0];
+  const isVerified = activeCase && verifiedSignatures[activeCase.case_id] !== false;
 
   return (
-    <div className="bottom-controls-strip">
+    <div
+      className="bottom-controls-strip"
+      style={{
+        position: "absolute",
+        bottom: 0,
+        left: 0,
+        width: "100%",
+        background: "rgba(3, 5, 8, 0.92)",
+        backdropFilter: "blur(12px)",
+        borderTop: "1px solid var(--border-hairline)",
+        padding: "8px 16px",
+        zIndex: 100,
+        display: "flex",
+        flexDirection: "column",
+        gap: "6px",
+      }}
+    >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" }}>
-        {/* Time-Warp Controls & UTC Clock */}
+        {/* Left: UTC Clock & Speed Controls */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           <div
             style={{
@@ -33,104 +57,101 @@ export const BottomTimeScrubber: React.FC = () => {
             }}
           >
             <span style={{ color: "#7CC4FA" }}>⏱</span>
-            <span>{clockStr}</span>
+            <span>{clockStr || "SYNCING LIVE UTC…"}</span>
           </div>
 
           <div style={{ display: "flex", gap: "4px" }}>
             <button
-              className={`filter-pill ${timeWarpSpeed === 1 ? "active" : ""}`}
-              onClick={() => setTimeWarp(1)}
-              title="1 second per second"
+              className={`filter-pill ${timeWarpMultiplier === 1 ? "active" : ""}`}
+              onClick={() => setTimeWarpMultiplier(1)}
+              title="1x Real-time UTC"
             >
-              1× REALTIME
+              1× LIVE
             </button>
             <button
-              className={`filter-pill ${timeWarpSpeed === 60 ? "active" : ""}`}
-              onClick={() => setTimeWarp(60)}
-              title="1 minute per second"
+              className={`filter-pill ${timeWarpMultiplier === 60 ? "active" : ""}`}
+              onClick={() => setTimeWarpMultiplier(60)}
+              title="60x Orbital speed"
             >
               60× ORBIT
             </button>
             <button
-              className={`filter-pill ${timeWarpSpeed === 300 ? "active" : ""}`}
-              onClick={() => setTimeWarp(300)}
-              title="5 minutes per second"
+              className={`filter-pill ${timeWarpMultiplier === 300 ? "active" : ""}`}
+              onClick={() => setTimeWarpMultiplier(300)}
+              title="300x Survey speed"
             >
               300× SURVEY
             </button>
           </div>
         </div>
 
-        {/* Orbit Pass Milestones */}
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: "10px", color: "var(--ink-muted)" }}>
-            KEY SATELLITE PASSES:
+        {/* Center: Timeline Scrubber (-12h to +12h) */}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flex: 1, maxWidth: "500px" }}>
+          <span style={{ fontSize: "10px", fontFamily: "var(--font-mono)", color: "var(--ink-muted)" }}>-12h</span>
+          <input
+            type="range"
+            min={-43200}
+            max={43200}
+            step={300}
+            value={simulationTimeOffsetSec}
+            onChange={(e) => setSimulationTimeOffsetSec(parseInt(e.target.value, 10))}
+            style={{ flex: 1, accentColor: "#7CC4FA", cursor: "pointer" }}
+          />
+          <span style={{ fontSize: "10px", fontFamily: "var(--font-mono)", color: "var(--ink-muted)" }}>+12h</span>
+
+          {simulationTimeOffsetSec !== 0 && (
+            <button
+              onClick={() => setSimulationTimeOffsetSec(0)}
+              className="eyes-button-secondary"
+              style={{ padding: "2px 6px", fontSize: "10px" }}
+            >
+              Return to Live
+            </button>
+          )}
+        </div>
+
+        {/* Right: Security Status */}
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "10px", fontFamily: "var(--font-mono)" }}>
+          <span style={{ color: "var(--ink-muted)" }}>SECURITY:</span>
+          <span style={{ color: isVerified ? "#6EE7B7" : "#FCA5A5", fontWeight: 700 }}>
+            {isVerified ? "ED25519 SEALED ✓" : "UNVERIFIED"}
           </span>
-          <button
-            onClick={() => setStageIndex(1)}
-            style={{
-              background: "none",
-              border: "none",
-              fontFamily: "var(--font-mono)",
-              fontSize: "10px",
-              color: "#7CC4FA",
-              cursor: "pointer",
-              textDecoration: "underline",
-            }}
-          >
-            08:42:19 Sentinel-5P (Buzachi #303)
-          </button>
-          <span style={{ color: "var(--border-hairline)" }}>|</span>
-          <button
-            onClick={() => setStageIndex(2)}
-            style={{
-              background: "none",
-              border: "none",
-              fontFamily: "var(--font-mono)",
-              fontSize: "10px",
-              color: "#6EE7B7",
-              cursor: "pointer",
-              textDecoration: "underline",
-            }}
-          >
-            11:20:45 ISS (EMIT Hassi R'Mel)
-          </button>
-        </div>
-
-        {/* Camera Readout */}
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", fontFamily: "var(--font-mono)", fontSize: "11px" }}>
-          <span style={{ color: "var(--ink-secondary)" }}>VIEWPORT:</span>
-          <strong style={{ color: "#FFFFFF" }}>
-            {cameraMode === "GLOBAL"
-              ? "GLOBAL HEMISPHERE"
-              : cameraMode === "INTERCEPT_SATELLITE"
-              ? "ORBITAL RIDE-ALONG (S5P)"
-              : "HIGH-RESOLUTION SURFACE DIVE"}
-          </strong>
         </div>
       </div>
 
-      {/* Chain-of-Custody Provenance Strip */}
-      <div
-        style={{
-          borderTop: "1px solid rgba(255, 255, 255, 0.05)",
-          paddingTop: "6px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          fontFamily: "var(--font-mono)",
-          fontSize: "9px",
-          color: "var(--ink-muted)",
-          letterSpacing: "0.04em",
-        }}
-      >
-        <div>
-          SENSOR: <span style={{ color: "var(--ink-secondary)" }}>ESA S5P/TROPOMI + NASA EMIT</span> · PRODUCT:{" "}
-          <span style={{ color: "var(--ink-secondary)" }}>L2_CH4_V02.06.00</span> · HASH:{" "}
-          <span style={{ color: "#7CC4FA" }}>sha256:8f3c91a2e4b09c</span>
+      {/* Bottom: Defensible Provenance Strip */}
+      {activeCase && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "14px",
+            fontSize: "9px",
+            fontFamily: "var(--font-mono)",
+            color: "var(--ink-secondary)",
+            borderTop: "1px solid rgba(255,255,255,0.05)",
+            paddingTop: "4px",
+            overflowX: "auto",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span>
+            CASE: <strong style={{ color: "#FFF" }}>{activeCase.case_id}</strong>
+          </span>
+          <span>
+            GRANULE: <strong style={{ color: "#BAE6FD" }}>{activeCase.screening?.granule_id || "N/A"}</strong>
+          </span>
+          <span>
+            CONFIRM SCENE: <strong style={{ color: "#BAE6FD" }}>{activeCase.confirmation?.scene_id || "Awaiting S2 Pass"}</strong>
+          </span>
+          <span>
+            SHA-256: <strong style={{ color: "#6EE7B7" }}>{activeCase.signed_manifest?.canonical_sha256?.slice(0, 16)}…</strong>
+          </span>
+          <span>
+            ED25519 SIG: <strong style={{ color: "#7CC4FA" }}>{activeCase.signed_manifest?.ed25519_signature_hex?.slice(0, 16)}…</strong>
+          </span>
         </div>
-        <div style={{ color: "#10B981" }}>✓ VERIFIED CRYPTOGRAPHIC RECORD INTEGRITY</div>
-      </div>
+      )}
     </div>
   );
 };

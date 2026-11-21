@@ -10,8 +10,8 @@ import time
 from typing import Any, Optional
 
 from archen.config import DEFAULT_DB_PATH, DEDUP_RADIUS_M, DEDUP_WINDOW_HOURS
-from archen.domain.contracts import AOI, ProviderProduct
-from archen.domain.enums import IngestionStatus
+from archen.domain.contracts import AOI, DeliveryReceipt, OperationalCase, ProviderProduct
+from archen.domain.enums import DeliveryStatus, IngestionStatus, WorkflowStage
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS provider_products (
@@ -107,6 +107,28 @@ CREATE TABLE IF NOT EXISTS audit_chain (
     prev_hash TEXT NOT NULL,
     event_hash TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS operational_cases (
+    case_id TEXT PRIMARY KEY,
+    stage TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    updated_at_utc TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS delivery_receipts (
+    receipt_id TEXT PRIMARY KEY,
+    case_id TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    status TEXT NOT NULL,
+    http_status_code INTEGER,
+    provider_message_id TEXT,
+    attempt_count INTEGER NOT NULL,
+    error_detail TEXT,
+    payload_sha256 TEXT NOT NULL,
+    dispatched_at_utc TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_delivery_case ON delivery_receipts(case_id);
 """
 
 _EARTH_R_M = 6371000.0
@@ -488,3 +510,87 @@ class ArchenRepository:
             }
             for r in rows
         ]
+
+    # ---- 6-Step Operational Cases & Delivery Receipts (Blueprint Section 3.5) ----
+
+    def save_operational_case(self, case: OperationalCase) -> None:
+        payload_json = json.dumps(case.model_dump(mode="json"))
+        stage_str = case.stage.value if hasattr(case.stage, "value") else str(case.stage)
+        with self._lock:
+            self._conn.execute(
+                """INSERT INTO operational_cases (case_id, stage, payload_json, updated_at_utc)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(case_id) DO UPDATE SET
+                    stage = excluded.stage,
+                    payload_json = excluded.payload_json,
+                    updated_at_utc = excluded.updated_at_utc""",
+                (case.case_id, stage_str, payload_json, case.updated_at_utc),
+            )
+            self._conn.commit()
+
+    def get_operational_case(self, case_id: str) -> Optional[OperationalCase]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT payload_json FROM operational_cases WHERE case_id = ?",
+                (case_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return OperationalCase.model_validate(json.loads(row[0]))
+
+    def list_operational_cases(self) -> list[OperationalCase]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT payload_json FROM operational_cases ORDER BY updated_at_utc DESC"
+            ).fetchall()
+        cases = []
+        for r in rows:
+            try:
+                cases.append(OperationalCase.model_validate(json.loads(r[0])))
+            except Exception:
+                pass
+        return cases
+
+    def save_delivery_receipt(self, receipt: DeliveryReceipt) -> None:
+        with self._lock:
+            self._conn.execute(
+                """INSERT INTO delivery_receipts
+                (receipt_id, case_id, channel, destination, status, http_status_code,
+                 provider_message_id, attempt_count, error_detail, payload_sha256, dispatched_at_utc)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(receipt_id) DO UPDATE SET
+                    status = excluded.status,
+                    http_status_code = excluded.http_status_code,
+                    attempt_count = excluded.attempt_count,
+                    error_detail = excluded.error_detail,
+                    dispatched_at_utc = excluded.dispatched_at_utc""",
+                (
+                    receipt.receipt_id,
+                    receipt.case_id,
+                    receipt.channel,
+                    receipt.destination,
+                    receipt.status.value if hasattr(receipt.status, "value") else str(receipt.status),
+                    receipt.http_status_code,
+                    receipt.provider_message_id,
+                    receipt.attempt_count,
+                    receipt.error_detail,
+                    receipt.payload_sha256,
+                    receipt.dispatched_at_utc,
+                ),
+            )
+            self._conn.commit()
+
+    def list_delivery_receipts(self, case_id: str) -> list[DeliveryReceipt]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT receipt_id, case_id, channel, destination, status, http_status_code,
+                          provider_message_id, attempt_count, error_detail, payload_sha256, dispatched_at_utc
+                   FROM delivery_receipts WHERE case_id = ? ORDER BY dispatched_at_utc DESC""",
+                (case_id,),
+            ).fetchall()
+        cols = [
+            "receipt_id", "case_id", "channel", "destination", "status", "http_status_code",
+            "provider_message_id", "attempt_count", "error_detail", "payload_sha256", "dispatched_at_utc"
+        ]
+        return [DeliveryReceipt.model_validate(dict(zip(cols, r))) for r in rows]
+

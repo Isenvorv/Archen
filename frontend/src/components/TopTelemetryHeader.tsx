@@ -2,39 +2,55 @@ import React from "react";
 import { useArchenStore } from "../state/useArchenStore";
 
 export const TopTelemetryHeader: React.FC = () => {
-  const {
-    activeFilter,
-    setActiveFilter,
-    cameraMode,
-    setStageIndex,
-    isStoryRailOpen,
-    toggleStoryRail,
-    isDrawerOpen,
-    toggleDrawer,
-    currentAltitudeKm,
-  } = useArchenStore();
+  const cases = useArchenStore((s) => s.cases);
+  const stageFilter = useArchenStore((s) => s.stageFilter);
+  const setStageFilter = useArchenStore((s) => s.setStageFilter);
+  const publicKeyHex = useArchenStore((s) => s.publicKeyHex);
+  const showClouds = useArchenStore((s) => s.showClouds);
+  const toggleClouds = useArchenStore((s) => s.toggleClouds);
+  const showOrbits = useArchenStore((s) => s.showOrbits);
+  const toggleOrbits = useArchenStore((s) => s.toggleOrbits);
+  const toggleScanModal = useArchenStore((s) => s.toggleScanModal);
+  const currentAltitudeKm = useArchenStore((s) => s.currentAltitudeKm);
+  const selectCase = useArchenStore((s) => s.selectCase);
+
+  // Stage counts
+  const countAll = cases.length;
+  const countScreening = cases.filter(
+    (c) => c.stage === "SCREENING" || c.stage === "CONFIRMATION"
+  ).length;
+  const countChallenge = cases.filter(
+    (c) => c.stage === "CHALLENGE" || c.stage === "HUMAN_REVIEW"
+  ).length;
+  const countDispatched = cases.filter(
+    (c) => c.stage === "ACTION_RECORDED"
+  ).length;
+  const countFollowup = cases.filter(
+    (c) => c.stage === "FOLLOW_UP"
+  ).length;
 
   return (
-    <header className="eyes-header" style={{ padding: "0 16px", gap: "10px" }}>
+    <header className="eyes-header" style={{ padding: "0 16px", gap: "12px", zIndex: 100 }}>
       {/* 1. Brand Mark & Mission Telemetry */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px", flexShrink: 0, whiteSpace: "nowrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0, whiteSpace: "nowrap" }}>
         <div className="brand-badge">
-          <span style={{ color: "#7CC4FA", fontSize: "15px" }}>◉</span>
-          <span>ARCHEN</span>
+          <span style={{ color: "#7CC4FA", fontSize: "14px" }}>◉</span>
+          <span style={{ fontWeight: 700, letterSpacing: "0.08em" }}>ARCHEN</span>
           <span style={{ color: "var(--ink-muted)", fontWeight: 400 }}>//</span>
           <span style={{ fontSize: "11px", color: "var(--ink-secondary)", letterSpacing: "0.08em" }}>
-            TELEMETRY
+            ORBITAL OPERATIONS
           </span>
         </div>
 
+        {/* Live Status Indicator */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "6px",
+            gap: "5px",
             background: "rgba(16, 185, 129, 0.08)",
-            padding: "3px 7px",
-            border: "1px solid rgba(16, 185, 129, 0.3)",
+            padding: "3px 8px",
+            border: "1px solid rgba(16, 185, 129, 0.35)",
             borderRadius: "2px",
             fontFamily: "var(--font-mono)",
             fontSize: "10px",
@@ -52,91 +68,114 @@ export const TopTelemetryHeader: React.FC = () => {
               display: "inline-block",
             }}
           />
-          <span>STREAM LIVE</span>
+          <span>LIVE API CONNECTED</span>
         </div>
 
-        <div style={{ fontFamily: "var(--font-mono)", fontSize: "11px", color: "var(--ink-secondary)", whiteSpace: "nowrap" }}>
+        {/* Ed25519 Fingerprint */}
+        {publicKeyHex && (
+          <div
+            title={`Ed25519 Public Key: ${publicKeyHex}`}
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: "10px",
+              color: "var(--ink-secondary)",
+              background: "rgba(255, 255, 255, 0.04)",
+              padding: "3px 7px",
+              border: "1px solid var(--border-hairline)",
+              borderRadius: "2px",
+            }}
+          >
+            PUBKEY: <strong style={{ color: "#7CC4FA" }}>{publicKeyHex.slice(0, 10)}…</strong>
+          </div>
+        )}
+
+        <div style={{ fontFamily: "var(--font-mono)", fontSize: "11px", color: "var(--ink-secondary)" }}>
           ALT: <strong style={{ color: "#FFF" }}>{Math.round(currentAltitudeKm).toLocaleString()} km</strong>
         </div>
       </div>
 
-      {/* 2. Global Filter Pills */}
-      <div style={{ display: "flex", alignItems: "center", gap: "4px", flexShrink: 1, overflowX: "auto" }}>
+      {/* 2. Operational Stage Filter Pills */}
+      <div style={{ display: "flex", alignItems: "center", gap: "5px", flexShrink: 1, overflowX: "auto" }}>
         <button
-          className={`filter-pill ${activeFilter === "ALL" ? "active" : ""}`}
-          onClick={() => setActiveFilter("ALL")}
+          className={`filter-pill ${stageFilter === "ALL" ? "active" : ""}`}
+          onClick={() => setStageFilter("ALL")}
         >
-          ALL (8)
+          ALL ({countAll})
         </button>
         <button
-          className={`filter-pill ${activeFilter === "ACTIVE_LEAK" ? "active" : ""}`}
-          onClick={() => setActiveFilter("ACTIVE_LEAK")}
-          style={{ color: activeFilter === "ACTIVE_LEAK" ? "#FF8A65" : undefined }}
+          className={`filter-pill ${stageFilter === "SCREENING" ? "active" : ""}`}
+          onClick={() => setStageFilter("SCREENING")}
+          style={{ color: stageFilter === "SCREENING" ? "#FFB020" : undefined }}
         >
-          ● LEAKS (3)
+          1. SCREENING / S2 WAIT ({countScreening})
         </button>
         <button
-          className={`filter-pill ${activeFilter === "MITIGATION_PENDING" ? "active" : ""}`}
-          onClick={() => setActiveFilter("MITIGATION_PENDING")}
-          style={{ color: activeFilter === "MITIGATION_PENDING" ? "#7DD3FC" : undefined }}
+          className={`filter-pill ${stageFilter === "CHALLENGE" ? "active" : ""}`}
+          onClick={() => setStageFilter("CHALLENGE")}
+          style={{ color: stageFilter === "CHALLENGE" ? "#FF5722" : undefined }}
         >
-          ◐ PENDING (2)
+          2. CHALLENGE / REVIEW ({countChallenge})
         </button>
         <button
-          className={`filter-pill ${activeFilter === "VERIFIED_RESOLVED" ? "active" : ""}`}
-          onClick={() => setActiveFilter("VERIFIED_RESOLVED")}
-          style={{ color: activeFilter === "VERIFIED_RESOLVED" ? "#6EE7B7" : undefined }}
+          className={`filter-pill ${stageFilter === "ACTION_RECORDED" ? "active" : ""}`}
+          onClick={() => setStageFilter("ACTION_RECORDED")}
+          style={{ color: stageFilter === "ACTION_RECORDED" ? "#38BDF8" : undefined }}
         >
-          ✓ RESOLVED (3)
+          3. DISPATCHED / ACTION ({countDispatched})
         </button>
         <button
-          className={`filter-pill ${activeFilter === "SATELLITES" ? "active" : ""}`}
-          onClick={() => setActiveFilter("SATELLITES")}
-          style={{ color: activeFilter === "SATELLITES" ? "#BAE6FD" : undefined }}
+          className={`filter-pill ${stageFilter === "FOLLOW_UP" ? "active" : ""}`}
+          onClick={() => setStageFilter("FOLLOW_UP")}
+          style={{ color: stageFilter === "FOLLOW_UP" ? "#10B981" : undefined }}
         >
-          🛰 ORBITERS (5)
+          4. FOLLOW-UP MONITOR ({countFollowup})
         </button>
       </div>
 
-      {/* 3. Camera Quick Jumps & Panel Toggles */}
-      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+      {/* 3. Tactical Viewport Toggles */}
+      <div style={{ display: "flex", alignItems: "center", gap: "6px", marginLeft: "auto", flexShrink: 0 }}>
         <button
-          className={`eyes-button-secondary ${cameraMode === "GLOBAL" ? "active" : ""}`}
-          onClick={() => setStageIndex(0)}
-          title="Return to global 3D planetary view"
+          onClick={toggleScanModal}
+          className="eyes-button-primary"
+          style={{
+            padding: "4px 10px",
+            fontSize: "11px",
+            fontWeight: 700,
+            background: "#7CC4FA",
+            color: "#030508",
+            border: "none",
+            borderRadius: "2px",
+            display: "flex",
+            alignItems: "center",
+            gap: "5px",
+          }}
         >
-          ⟲ Global
-        </button>
-        <button
-          className={`eyes-button-secondary ${cameraMode === "INTERCEPT_SATELLITE" ? "active" : ""}`}
-          onClick={() => setStageIndex(1)}
-          title="Lock onto Sentinel-5P at 824 km"
-        >
-          🛰 Ride S5P
-        </button>
-        <button
-          className={`eyes-button-primary`}
-          onClick={() => setStageIndex(2)}
-          title="Plunge into Mangystau wellhead orthophoto"
-        >
-          🎯 Dive →
+          <span>+</span>
+          <span>Scan Live Coords</span>
         </button>
 
-        <div style={{ width: "1px", height: "18px", background: "var(--border-hairline)", margin: "0 2px" }} />
+        <button
+          className={`filter-pill ${showOrbits ? "active" : ""}`}
+          onClick={toggleOrbits}
+          title="Toggle 3D orbital trajectory splines"
+        >
+          Orbits: {showOrbits ? "ON" : "OFF"}
+        </button>
 
         <button
-          className={`eyes-button-secondary ${isStoryRailOpen ? "active" : ""}`}
-          onClick={toggleStoryRail}
-          title="Toggle Mission Narrative Stages"
+          className={`filter-pill ${showClouds ? "active" : ""}`}
+          onClick={toggleClouds}
+          title="Toggle global cloud deck layer"
         >
-          ☰ Stages
+          Clouds: {showClouds ? "ON" : "OFF"}
         </button>
+
         <button
-          className={`eyes-button-secondary ${isDrawerOpen ? "active" : ""}`}
-          onClick={toggleDrawer}
-          title="Toggle Forensic Inspector Drawer"
+          className="eyes-button-secondary"
+          onClick={() => selectCase(cases[0]?.case_id || "")}
+          style={{ padding: "4px 8px", fontSize: "11px" }}
         >
-          ⓘ Dossier
+          Reset Globe
         </button>
       </div>
     </header>

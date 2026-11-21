@@ -19,17 +19,26 @@ Within seconds of opening Archen, operators and environmental monitors interact 
 
 ---
 
-## 🔄 The 5-Stage Operational Response Loop
+## 🔄 The 6-Step Operational Lifecycle (Command Console)
 
-Archen closes the loop from space observation to ground action:
+Archen enforces a strict, defensible 6-step state machine from space observation to verified cessation:
 
-| Stage | Mission Objective | Telemetry & Data Products |
+| Step | State Machine Stage | Operational Action & Verification Contract |
 | :--- | :--- | :--- |
-| **01 DISCOVER** | Orbital Swath Screening | Sentinel-5P TROPOMI regional screening (2,600 km swath) flags methane column enhancements over background. |
-| **02 INTERCEPT** | Orbital Frustum Lock | Camera locks into orbital plane (824 km); downlinks raw SWIR Band 3 radiance along the ground track. |
-| **03 CHALLENGE** | Spectral Dive & Falsification | 2.5 km surface dive to 20m resolution. Validates spatial coherence against facility wellheads and ERA5 wind vectors. |
-| **04 ACT** | Coordinated Operator Dispatch | Direct cryptographic custody dossier routed to certified site operators and UNEP-IMEO / MARS protocols for containment. |
-| **05 VERIFY** | Multi-Pass Persistent Proof | Monitors 3–4 subsequent clear satellite passes to prove zero anomaly before transitioning to `VERIFIED RESOLVED`. |
+| **01 SCREENING** | Coarse Orbital Detection | Sentinel-5P TROPOMI or ISS/EMIT flags methane column enhancement anomaly over regional background. |
+| **02 CONFIRMATION** | High-Res Overpass Ingestion | Element84 Sentinel-2 STAC queries high-resolution 20m SWIR Band 11/12 scene to corroborate point-source plume. |
+| **03 CHALLENGE** | Falsification & Claim Rungs | Live Open-Meteo ERA5 wind vectors and albedo ratio challenge engine tests physics alignment. Assigns Claim Rung (`RUNG_1_CANDIDATE`, `RUNG_2_CORROBORATED`, `RUNG_3_QUANTIFIED`, or `ABSTAIN`). |
+| **04 HUMAN REVIEW** | Mandatory Analyst Gate | Qualified human climate analyst verifies evidence packet, reviews justification notes, and signs anomaly (`APPROVED`, `ABSTAINED`, or `REJECTED`). |
+| **05 ACTION RECORDED** | Cryptographic Dispatch | Asymmetric Ed25519-signed evidence manifest dispatched via verifiable loopback webhook / email transport; captures immutable delivery receipts and logs operator mitigation actions. |
+| **06 FOLLOW-UP** | Multi-Pass Persistent Proof | Automated querying of subsequent Sentinel-2 overpasses across the facility to verify plume dissipation before marking `VERIFIED_STOPPED`. |
+
+---
+
+## 🔐 Cryptographic Chain-of-Custody (Ed25519 & Web Crypto)
+
+- **Deterministic Backend Signing:** Ed25519 asymmetric keypair generated and maintained in `.archen_ed25519.key` (or `ARCHEN_SIGNING_PRIVATE_KEY_HEX`).
+- **Canonical SHA-256 Digest:** Canonical payload constructed with normalized numeric precision ensuring exact byte-for-byte reproducibility across languages.
+- **In-Browser Web Crypto Verification:** Browser natively verifies the Ed25519 signature and SHA-256 tamper-evidence digest in real time using the W3C Web Cryptography API (`crypto.subtle.verify`).
 
 ---
 

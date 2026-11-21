@@ -46,3 +46,42 @@ class AlertStatus(str, Enum):
     CLAIMED = "CLAIMED"
     SENT = "SENT"
     FAILED = "FAILED"
+
+
+# --- 6-Step Operational Workflow State Machine Enums (Blueprint Section 2.1) ---
+
+class WorkflowStage(str, Enum):
+    SCREENING = "SCREENING"                     # Step 1: TROPOMI/EMIT anomaly flagged
+    CONFIRMATION = "CONFIRMATION"               # Step 2: Checking/waiting for Sentinel-2 high-res pass
+    CHALLENGE = "CHALLENGE"                     # Step 3: Wind/albedo falsification & claim rung engine
+    HUMAN_REVIEW = "HUMAN_REVIEW"               # Step 4: Mandatory human analyst gate
+    ACTION_RECORDED = "ACTION_RECORDED"         # Step 5: External dispatch sent & operator action logged
+    FOLLOW_UP = "FOLLOW_UP"                     # Step 6: Monitoring subsequent suitable passes
+
+
+class ClaimRung(str, Enum):
+    ABSTAIN = "ABSTAIN"                         # Insufficient QA, cloud cover > 20%, or wind out of bounds
+    RUNG_1_CANDIDATE = "RUNG_1_CANDIDATE"       # Coarse screening anomaly only (TROPOMI)
+    RUNG_2_CORROBORATED = "RUNG_2_CORROBORATED" # High-res scene clear + passes wind/albedo challenge
+    RUNG_3_QUANTIFIED = "RUNG_3_QUANTIFIED"     # Point-source localized + flux quantified with CI
+
+
+class AnalystDecision(str, Enum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    ABSTAINED = "ABSTAINED"
+    REJECTED = "REJECTED"
+
+
+class DeliveryStatus(str, Enum):
+    PENDING = "PENDING"
+    DELIVERED = "DELIVERED"
+    FAILED = "FAILED"
+    RETRYING = "RETRYING"
+
+
+class FollowUpVerdict(str, Enum):
+    AWAITING_PASS = "AWAITING_PASS"
+    NOT_DETECTED_YET = "NOT_DETECTED_YET"       # "Not detected in N suitable observations"
+    VERIFIED_STOPPED = "VERIFIED_STOPPED"       # N >= 3 suitable passes with 0 detections
+    DETECTED_AGAIN = "DETECTED_AGAIN"           # Plume still present after reported fix

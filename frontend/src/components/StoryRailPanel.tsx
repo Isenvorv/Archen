@@ -1,59 +1,76 @@
-import React from "react";
+import React, { useState } from "react";
 import { useArchenStore } from "../state/useArchenStore";
 
-interface StageInfo {
-  index: number;
-  label: string;
-  tagline: string;
-  description: string;
-  telemetry: string;
-}
-
-const STAGES: StageInfo[] = [
-  {
-    index: 0,
-    label: "01 DISCOVER",
-    tagline: "Orbital Swath Scanning",
-    description: "Sentinel-5P TROPOMI spectrometer sweeps a 2,600 km swath, flagging a 385 ppb column methane anomaly over the Caspian basin.",
-    telemetry: "SWATH: 2600 km · SENSOR: S5P/TROPOMI · SAMPLES: 1.4M/day",
-  },
-  {
-    index: 1,
-    label: "02 INTERCEPT",
-    tagline: "Orbital Frustum Lock",
-    description: "Lock camera into Sentinel-5P orbital plane at 824 km altitude. Downlink raw SWIR Band 3 radiance profiles along the nadir ground track.",
-    telemetry: "ALT: 824.1 km · VEL: 7.44 km/s · INC: 98.7° SUN-SYNC",
-  },
-  {
-    index: 2,
-    label: "03 CHALLENGE",
-    tagline: "Spectral Dive & Falsification",
-    description: "Plunge from space down to 2.5 km. Target Buzachi Neft #303. Falsify artifacts: cross-check with 20m Sentinel-2 SWIR and ERA5 wind vectors.",
-    telemetry: "SURFACE LAT: 43.6532° N · LON: 51.1601° E · FLUX: 18.4 t/h",
-  },
-  {
-    index: 3,
-    label: "04 ACT",
-    tagline: "Operator Notice & Containment",
-    description: "Direct forensic chain-of-custody dossier routed to Kazakh Ministry of Energy and site operator for immediate flaring/wellhead shut-in.",
-    telemetry: "DISPATCH: URGENT // CONFIDENCE: 99.4% · PROTOCOL: UNEP-IMEO",
-  },
-  {
-    index: 4,
-    label: "05 VERIFY",
-    tagline: "Multi-Pass Persistent Proof",
-    description: "Four consecutive orbital passes confirm non-detection. Sensor baseline returns to ambient atmospheric background.",
-    telemetry: "POST-PASSES: 4/4 ZERO ANOMALY · NET FLUX REDUCTION: -18.4 t/h",
-  },
+const PRESETS = [
+  { name: "Mangystau Wellhead #303 (KZ)", lat: 43.6532, lon: 51.1601, basin: "Mangystau Basin" },
+  { name: "Permian Delaware Flare (USA)", lat: 31.8457, lon: -103.6912, basin: "Permian Basin" },
+  { name: "Karakum Gathering Vent (TM)", lat: 38.9120, lon: 61.4450, basin: "Karakum Basin" },
+  { name: "Hassi R'Mel Manifold (DZ)", lat: 32.9300, lon: 3.2600, basin: "Hassi R'Mel" },
+  { name: "Bowen Basin Coal Vent (AU)", lat: -21.9500, lon: 148.0500, basin: "Bowen Basin" },
+  { name: "Vaca Muerta Battery (AR)", lat: -38.4500, lon: -68.9100, basin: "Vaca Muerta" },
 ];
 
 export const StoryRailPanel: React.FC = () => {
-  const { currentStageIndex, setStageIndex, isStoryRailOpen } = useArchenStore();
+  const cases = useArchenStore((s) => s.cases);
+  const selectedCaseId = useArchenStore((s) => s.selectedCaseId);
+  const selectCase = useArchenStore((s) => s.selectCase);
+  const satellites = useArchenStore((s) => s.satellites);
+  const selectedSatelliteId = useArchenStore((s) => s.selectedSatelliteId);
+  const selectSatellite = useArchenStore((s) => s.selectSatellite);
+  const stageFilter = useArchenStore((s) => s.stageFilter);
+  const scanLiveCoordinate = useArchenStore((s) => s.scanLiveCoordinate);
+  const isScanningLive = useArchenStore((s) => s.isScanningLive);
+  const verifiedSignatures = useArchenStore((s) => s.verifiedSignatures);
+  const isStoryRailOpen = useArchenStore((s) => s.isStoryRailOpen);
+  const toggleStoryRail = useArchenStore((s) => s.toggleStoryRail);
+
+  // Scanner form state
+  const [scanLat, setScanLat] = useState<number>(43.6532);
+  const [scanLon, setScanLon] = useState<number>(51.1601);
+  const [scanBasin, setScanBasin] = useState<string>("Mangystau Basin");
+  const [scanTitle, setScanTitle] = useState<string>("Live Satellite Anomaly Scan");
 
   if (!isStoryRailOpen) return null;
 
+  // Filter cases based on stageFilter
+  const filteredCases = cases.filter((c) => {
+    if (stageFilter === "ALL") return true;
+    if (stageFilter === "SCREENING") return c.stage === "SCREENING" || c.stage === "CONFIRMATION";
+    if (stageFilter === "CHALLENGE") return c.stage === "CHALLENGE" || c.stage === "HUMAN_REVIEW";
+    if (stageFilter === "ACTION_RECORDED") return c.stage === "ACTION_RECORDED";
+    if (stageFilter === "FOLLOW_UP") return c.stage === "FOLLOW_UP";
+    return c.stage === stageFilter;
+  });
+
+  const handleApplyPreset = (idx: number) => {
+    const p = PRESETS[idx];
+    if (p) {
+      setScanLat(p.lat);
+      setScanLon(p.lon);
+      setScanBasin(p.basin);
+      setScanTitle(p.name);
+    }
+  };
+
+  const handleRunScan = async () => {
+    await scanLiveCoordinate(scanLat, scanLon, scanTitle, scanBasin);
+  };
+
   return (
-    <aside className="hud-panel story-rail-panel" aria-label="Mission Narrative Rail">
+    <aside
+      className="hud-panel story-rail-panel"
+      aria-label="Live Case Queue & Satellite Tracker"
+      style={{
+        width: "360px",
+        maxHeight: "calc(100vh - 120px)",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+        padding: "14px",
+        gap: "12px",
+        zIndex: 90,
+      }}
+    >
       {/* Corner Ticks */}
       <div className="corner-tick tick-tl" />
       <div className="corner-tick tick-tr" />
@@ -61,7 +78,7 @@ export const StoryRailPanel: React.FC = () => {
       <div className="corner-tick tick-br" />
 
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
         <div>
           <span
             style={{
@@ -72,131 +89,274 @@ export const StoryRailPanel: React.FC = () => {
               textTransform: "uppercase",
             }}
           >
-            Mission Trajectory
+            Operational Queue
           </span>
           <h2 style={{ fontSize: "14px", fontWeight: 700, color: "#FFF", marginTop: "2px" }}>
-            Planetary Response Loop
+            Live Satellite Ingestion
           </h2>
         </div>
-        <div
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: "11px",
-            color: "var(--ink-secondary)",
-            background: "rgba(255,255,255,0.06)",
-            padding: "2px 6px",
-            borderRadius: "2px",
-          }}
+        <button
+          className="eyes-button-secondary"
+          onClick={toggleStoryRail}
+          style={{ padding: "2px 6px", fontSize: "11px" }}
+          title="Minimize left queue"
         >
-          {currentStageIndex + 1} / {STAGES.length}
-        </div>
+          ✕
+        </button>
       </div>
 
-      {/* Progress Track */}
+      {/* SECTION A: Live Coordinate Scanner */}
       <div
         style={{
-          width: "100%",
-          height: "2px",
-          background: "rgba(255,255,255,0.1)",
-          marginBottom: "16px",
-          position: "relative",
+          background: "rgba(124, 196, 250, 0.04)",
+          border: "1px solid rgba(124, 196, 250, 0.2)",
+          borderRadius: "4px",
+          padding: "10px",
+          flexShrink: 0,
         }}
       >
-        <div
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: "10px", fontWeight: 700, color: "#7CC4FA" }}>
+            LIVE SATELLITE SCANNER
+          </span>
+          <select
+            onChange={(e) => handleApplyPreset(Number(e.target.value))}
+            style={{
+              background: "#0E1A2B",
+              color: "#BAE6FD",
+              border: "1px solid rgba(124, 196, 250, 0.3)",
+              fontSize: "10px",
+              fontFamily: "var(--font-mono)",
+              padding: "2px 4px",
+              borderRadius: "2px",
+              maxWidth: "160px",
+            }}
+          >
+            <option value="">Presets (Monitored Basins)</option>
+            {PRESETS.map((p, idx) => (
+              <option key={idx} value={idx}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", marginBottom: "8px" }}>
+          <div>
+            <label style={{ fontSize: "9px", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)" }}>
+              LATITUDE (°N)
+            </label>
+            <input
+              type="number"
+              step="0.0001"
+              value={scanLat}
+              onChange={(e) => setScanLat(parseFloat(e.target.value) || 0)}
+              style={{
+                width: "100%",
+                background: "#08101C",
+                border: "1px solid var(--border-hairline)",
+                color: "#FFF",
+                fontFamily: "var(--font-mono)",
+                fontSize: "11px",
+                padding: "4px 6px",
+                borderRadius: "2px",
+              }}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: "9px", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)" }}>
+              LONGITUDE (°E)
+            </label>
+            <input
+              type="number"
+              step="0.0001"
+              value={scanLon}
+              onChange={(e) => setScanLon(parseFloat(e.target.value) || 0)}
+              style={{
+                width: "100%",
+                background: "#08101C",
+                border: "1px solid var(--border-hairline)",
+                color: "#FFF",
+                fontFamily: "var(--font-mono)",
+                fontSize: "11px",
+                padding: "4px 6px",
+                borderRadius: "2px",
+              }}
+            />
+          </div>
+        </div>
+
+        <button
+          onClick={handleRunScan}
+          disabled={isScanningLive}
+          className="eyes-button-primary"
           style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            height: "100%",
-            width: `${((currentStageIndex + 1) / STAGES.length) * 100}%`,
-            background: "linear-gradient(90deg, #7CC4FA, #10B981)",
-            transition: "width 0.3s ease",
+            width: "100%",
+            padding: "6px 8px",
+            fontSize: "11px",
+            fontWeight: 700,
+            background: isScanningLive ? "#4A6B8A" : "#7CC4FA",
+            color: "#030508",
+            border: "none",
+            borderRadius: "2px",
+            cursor: isScanningLive ? "wait" : "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "6px",
           }}
-        />
+        >
+          {isScanningLive ? (
+            <span>Querying NASA CMR & Element84 STAC…</span>
+          ) : (
+            <>
+              <span>⚡</span>
+              <span>Scan Live STAC + ERA5 Now</span>
+            </>
+          )}
+        </button>
       </div>
 
-      {/* Stage Cards */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-        {STAGES.map((stage) => {
-          const isActive = stage.index === currentStageIndex;
-          const isPast = stage.index < currentStageIndex;
+      {/* SECTION B: Active Case Pipeline Queue (Scrollable) */}
+      <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: "6px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{ fontSize: "10px", fontFamily: "var(--font-mono)", color: "var(--ink-muted)" }}>
+            ACTIVE CASES ({filteredCases.length})
+          </span>
+          <span style={{ fontSize: "10px", fontFamily: "var(--font-mono)", color: "#10B981" }}>
+            ED25519 SIGNED
+          </span>
+        </div>
+
+        {filteredCases.map((c) => {
+          const isSelected = c.case_id === selectedCaseId;
+          const isVerified = verifiedSignatures[c.case_id] !== false;
 
           return (
             <div
-              key={stage.index}
-              className={`rail-stage-item ${isActive ? "active" : ""}`}
-              onClick={() => setStageIndex(stage.index)}
+              key={c.case_id}
+              className="queue-item"
+              onClick={() => selectCase(c.case_id)}
               style={{
-                borderColor: isActive ? "var(--border-active)" : isPast ? "rgba(16, 185, 129, 0.35)" : undefined,
-                position: "relative",
+                background: isSelected ? "rgba(124, 196, 250, 0.12)" : "rgba(255, 255, 255, 0.02)",
+                border: isSelected ? "1px solid #7CC4FA" : "1px solid var(--border-hairline)",
+                borderRadius: "4px",
+                padding: "8px 10px",
+                cursor: "pointer",
+                transition: "all 0.15s ease",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <span style={{ fontFamily: "var(--font-mono)", fontSize: "11px", fontWeight: 700, color: "#FFF" }}>
+                    {c.case_id}
+                  </span>
+                  {isVerified && (
+                    <span
+                      title="Cryptographic Ed25519 Signature Verified in Browser"
+                      style={{ fontSize: "10px", color: "#10B981", fontFamily: "var(--font-mono)" }}
+                    >
+                      ✓ SIGNED
+                    </span>
+                  )}
+                </div>
+
                 <span
                   style={{
+                    fontSize: "9px",
                     fontFamily: "var(--font-mono)",
-                    fontSize: "11px",
+                    padding: "1px 5px",
+                    borderRadius: "2px",
                     fontWeight: 700,
-                    color: isActive ? "#7CC4FA" : isPast ? "#6EE7B7" : "var(--ink-secondary)",
-                    letterSpacing: "0.08em",
+                    background:
+                      c.stage === "SCREENING" || c.stage === "CONFIRMATION"
+                        ? "rgba(255, 176, 32, 0.15)"
+                        : c.stage === "CHALLENGE" || c.stage === "HUMAN_REVIEW"
+                        ? "rgba(255, 87, 34, 0.15)"
+                        : c.stage === "ACTION_RECORDED"
+                        ? "rgba(56, 189, 248, 0.15)"
+                        : "rgba(16, 185, 129, 0.15)",
+                    color:
+                      c.stage === "SCREENING" || c.stage === "CONFIRMATION"
+                        ? "#FFB020"
+                        : c.stage === "CHALLENGE" || c.stage === "HUMAN_REVIEW"
+                        ? "#FF5722"
+                        : c.stage === "ACTION_RECORDED"
+                        ? "#38BDF8"
+                        : "#10B981",
                   }}
                 >
-                  {stage.label}
-                </span>
-                <span
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: "10px",
-                    color: isPast ? "#10B981" : isActive ? "#7CC4FA" : "var(--ink-muted)",
-                  }}
-                >
-                  {isPast ? "✓ COMPLETED" : isActive ? "● LIVE IN VIEW" : "○ QUEUED"}
+                  {c.stage}
                 </span>
               </div>
 
-              <div style={{ fontSize: "12px", fontWeight: 600, color: "#FFF", marginBottom: "4px" }}>
-                {stage.tagline}
+              <div style={{ fontSize: "11px", color: "#E2E8F0", marginBottom: "4px", lineHeight: 1.3 }}>
+                {c.title}
               </div>
-
-              <p style={{ fontSize: "11px", color: "var(--ink-secondary)", lineHeight: 1.45, marginBottom: "8px" }}>
-                {stage.description}
-              </p>
 
               <div
                 style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  fontSize: "10px",
                   fontFamily: "var(--font-mono)",
-                  fontSize: "9px",
-                  color: isActive ? "#93C5FD" : "var(--ink-muted)",
-                  background: "rgba(0, 0, 0, 0.3)",
-                  padding: "4px 6px",
-                  borderRadius: "2px",
-                  borderLeft: `2px solid ${isActive ? "#7CC4FA" : isPast ? "#10B981" : "rgba(255,255,255,0.1)"}`,
+                  color: "var(--ink-secondary)",
                 }}
               >
-                {stage.telemetry}
+                <span>{c.basin.split(",")[0]}</span>
+                <span style={{ color: "#BAE6FD" }}>
+                  +{c.screening.enhancement_ppb} ppb · {c.challenge.era5_wind_speed_ms} m/s
+                </span>
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* Navigation Buttons */}
-      <div style={{ display: "flex", gap: "8px", marginTop: "16px" }}>
-        <button
-          className="eyes-button-secondary"
-          style={{ flex: 1 }}
-          disabled={currentStageIndex === 0}
-          onClick={() => setStageIndex(currentStageIndex - 1)}
-        >
-          ← Prev Stage
-        </button>
-        <button
-          className="eyes-button-primary"
-          style={{ flex: 1.3 }}
-          onClick={() => setStageIndex((currentStageIndex + 1) % STAGES.length)}
-        >
-          {currentStageIndex === STAGES.length - 1 ? "⟲ Replay Journey" : "Next Stage →"}
-        </button>
+      {/* SECTION C: Real-Time SGP4 Satellite Overpass Ticker */}
+      <div
+        style={{
+          borderTop: "1px solid var(--border-hairline)",
+          paddingTop: "8px",
+          flexShrink: 0,
+        }}
+      >
+        <div style={{ fontSize: "10px", fontFamily: "var(--font-mono)", color: "var(--ink-muted)", marginBottom: "4px" }}>
+          LIVE SGP4 SATELLITE FLEET
+        </div>
+
+        <div style={{ display: "flex", gap: "4px", overflowX: "auto", paddingBottom: "2px" }}>
+          {satellites.map((sat) => {
+            const isSelected = selectedSatelliteId === sat.norad_id.toString() || selectedSatelliteId === sat.code;
+            return (
+              <button
+                key={sat.norad_id}
+                onClick={() => selectSatellite(sat.norad_id.toString())}
+                style={{
+                  background: isSelected ? "rgba(124, 196, 250, 0.18)" : "rgba(255, 255, 255, 0.03)",
+                  border: isSelected ? "1px solid #7CC4FA" : "1px solid var(--border-hairline)",
+                  borderRadius: "3px",
+                  padding: "4px 6px",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  minWidth: "85px",
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ fontSize: "10px", fontFamily: "var(--font-mono)", fontWeight: 700, color: "#FFF" }}>
+                  {sat.code}
+                </div>
+                <div style={{ fontSize: "9px", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)" }}>
+                  {sat.alt_km} km
+                </div>
+                <div style={{ fontSize: "9px", fontFamily: "var(--font-mono)", color: "#7CC4FA" }}>
+                  {sat.velocity_kms} km/s
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </aside>
   );

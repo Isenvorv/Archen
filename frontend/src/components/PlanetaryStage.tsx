@@ -1,67 +1,53 @@
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
-import {
-  SatelliteTrack,
-  InvestigationMarker,
-  PRESEEDED_SATELLITES,
-  PRESEEDED_INVESTIGATIONS,
-} from "../state/useArchenStore";
+import * as satellite from "satellite.js";
+import { useArchenStore } from "../state/useArchenStore";
 
 interface PlanetaryStageProps {
-  selectedSat: SatelliteTrack | null;
-  selectedInvestigation: InvestigationMarker | null;
-  cameraMode: "GLOBAL" | "INTERCEPT_SATELLITE" | "SPECTRAL_DIVE_GROUND";
-  timeWarp: number; // 1, 60, 300
-  falsificationLens: "OPTICAL" | "SWIR_CH4" | "WIND_VECTORS" | "VERIFICATION_SPLIT";
-  onSelectSatellite: (sat: SatelliteTrack) => void;
-  onSelectInvestigation: (inv: InvestigationMarker) => void;
-  onAltitudeChange: (altKm: number) => void;
+  onGlobeClickCoords?: (lat: number, lon: number) => void;
 }
 
-export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({
-  selectedSat,
-  selectedInvestigation,
-  cameraMode,
-  timeWarp,
-  falsificationLens,
-  onSelectSatellite,
-  onSelectInvestigation,
-  onAltitudeChange,
-}) => {
+export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({ onGlobeClickCoords }) => {
   const mountRef = useRef<HTMLDivElement>(null);
 
-  // References to keep across re-renders
+  // Store bindings
+  const cases = useArchenStore((s) => s.cases);
+  const selectedCaseId = useArchenStore((s) => s.selectedCaseId);
+  const selectCase = useArchenStore((s) => s.selectCase);
+  const satellites = useArchenStore((s) => s.satellites);
+  const selectedSatelliteId = useArchenStore((s) => s.selectedSatelliteId);
+  const showClouds = useArchenStore((s) => s.showClouds);
+  const showOrbits = useArchenStore((s) => s.showOrbits);
+  const simulationTimeOffsetSec = useArchenStore((s) => s.simulationTimeOffsetSec);
+  const timeWarpMultiplier = useArchenStore((s) => s.timeWarpMultiplier);
+  const setAltitude = useArchenStore((s) => s.setAltitude);
+
+  // Three.js Scene References
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const earthGroupRef = useRef<THREE.Group | null>(null);
+  const earthMeshRef = useRef<THREE.Mesh | null>(null);
   const cloudsMeshRef = useRef<THREE.Mesh | null>(null);
+  const orbitsGroupRef = useRef<THREE.Group | null>(null);
   const satellitesGroupRef = useRef<THREE.Group | null>(null);
   const markersGroupRef = useRef<THREE.Group | null>(null);
-  const groundPlumeGroupRef = useRef<THREE.Group | null>(null);
-  const plumeParticlesRef = useRef<THREE.Points | null>(null);
-  const groundQuadRef = useRef<THREE.Mesh | null>(null);
-  const sensorFrustumRef = useRef<THREE.Mesh | null>(null);
+  const groundQuadGroupRef = useRef<THREE.Group | null>(null);
 
-  // Camera animation target values
-  const targetCamPos = useRef(new THREE.Vector3(0, 40, 260));
-  const targetLookAt = useRef(new THREE.Vector3(0, 0, 0));
+  // Camera Target Interpolation
+  const currentCamPos = useRef(new THREE.Vector3(0, 10, 34));
+  const targetCamPos = useRef(new THREE.Vector3(0, 10, 34));
   const currentLookAt = useRef(new THREE.Vector3(0, 0, 0));
-  const cameraModeRef = useRef(cameraMode);
-  const timeWarpRef = useRef(timeWarp);
+  const targetLookAt = useRef(new THREE.Vector3(0, 0, 0));
 
-  useEffect(() => {
-    cameraModeRef.current = cameraMode;
-  }, [cameraMode]);
+  // Mouse Interaction State
+  const isDragging = useRef(false);
+  const previousMousePosition = useRef({ x: 0, y: 0 });
+  const globeSpherical = useRef(new THREE.Spherical(34.0, Math.PI / 2.3, 0));
 
-  useEffect(() => {
-    timeWarpRef.current = timeWarp;
-  }, [timeWarp]);
+  const EARTH_R = 10.0;
 
-  const EARTH_RADIUS = 100;
-
-  // Lat/Lon to Vector3 conversion
-  const latLonToVector3 = (lat: number, lon: number, radius = EARTH_RADIUS) => {
+  // Lat/Lon to 3D Cartesian coordinates on sphere matching NASA equirectangular UV mapping
+  const latLonToVector3 = (lat: number, lon: number, radius = EARTH_R) => {
     const phi = (90 - lat) * (Math.PI / 180);
     const theta = (lon + 180) * (Math.PI / 180);
     const x = -(radius * Math.sin(phi) * Math.cos(theta));
@@ -70,53 +56,108 @@ export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({
     return new THREE.Vector3(x, y, z);
   };
 
+  // Convert 3D point on Earth to Lat/Lon
+  const vector3ToLatLon = (vec: THREE.Vector3): [number, number] => {
+    const norm = vec.clone().normalize();
+    const lat = 90 - Math.acos(norm.y) * (180 / Math.PI);
+    let lon = Math.atan2(norm.z, -norm.x) * (180 / Math.PI) - 180;
+    while (lon < -180) lon += 360;
+    while (lon > 180) lon -= 360;
+    return [Math.round(lat * 1000) / 1000, Math.round(lon * 1000) / 1000];
+  };
+
+  // Update camera target when selected case changes
+  useEffect(() => {
+    if (selectedCaseId) {
+      const activeCase = cases.find((c) => c.case_id === selectedCaseId);
+      if (activeCase) {
+        const surfacePos = latLonToVector3(activeCase.lat, activeCase.lon, EARTH_R);
+        // Telephoto framing altitude: 23.0 units for clear, unoccluded view of Earth
+        const camPos = latLonToVector3(activeCase.lat, activeCase.lon, 23.0);
+        targetCamPos.current.copy(camPos);
+        targetLookAt.current.copy(surfacePos.clone().multiplyScalar(0.35));
+        globeSpherical.current.setFromVector3(camPos);
+      }
+    }
+  }, [selectedCaseId, cases]);
+
+  // Update camera target when satellite is selected
+  useEffect(() => {
+    if (selectedSatelliteId) {
+      const sat = satellites.find(
+        (s) => s.norad_id.toString() === selectedSatelliteId || s.code === selectedSatelliteId
+      );
+      if (sat) {
+        const satPos = latLonToVector3(sat.lat, sat.lon, EARTH_R + (sat.alt_km / 6378.137) * EARTH_R);
+        const camPos = satPos.clone().normalize().multiplyScalar(satPos.length() + 6.0);
+        targetCamPos.current.copy(camPos);
+        targetLookAt.current.copy(satPos);
+        globeSpherical.current.setFromVector3(camPos);
+      }
+    }
+  }, [selectedSatelliteId, satellites]);
+
+  // Update cloud visibility
+  useEffect(() => {
+    if (cloudsMeshRef.current) {
+      const mat = cloudsMeshRef.current.material as THREE.MeshBasicMaterial;
+      mat.opacity = showClouds ? 0.35 : 0.0;
+    }
+  }, [showClouds]);
+
+  // Primary Three.js Mounting & Animation Loop
   useEffect(() => {
     if (!mountRef.current) return;
-    const width = mountRef.current.clientWidth;
-    const height = mountRef.current.clientHeight;
+    const container = mountRef.current;
+    const width = container.clientWidth;
+    const height = container.clientHeight;
 
-    // 1. Scene & Deep Space Vacuum
+    // 1. Scene & Deep Space Background
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x030508);
+    scene.background = new THREE.Color(0x020408);
     sceneRef.current = scene;
 
-    // 2. Camera Setup
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 4000);
-    camera.position.set(0, 50, 270);
+    // 2. Telephoto Perspective Camera (fov: 30, distance: 34 for NASA Eyes look)
+    const camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 1000);
+    camera.position.set(0, 10, 34);
     cameraRef.current = camera;
 
-    // 3. Renderer with High Dynamic Range & Color Management
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+    // 3. WebGL Renderer with HDR Tone Mapping and preserved drawing buffer for capture
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance",
+      preserveDrawingBuffer: true,
+    });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    mountRef.current.appendChild(renderer.domElement);
+    renderer.toneMappingExposure = 1.25;
+    container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // 4. Directional Sun Light (defines solar terminator)
-    const sunLight = new THREE.DirectionalLight(0xffffff, 2.4);
-    sunLight.position.set(160, 60, 200);
+    // 4. Directional Sun & Ambient Lighting
+    const sunLight = new THREE.DirectionalLight(0xffffff, 2.6);
+    sunLight.position.set(120, 40, 100);
     scene.add(sunLight);
 
-    const ambientLight = new THREE.AmbientLight(0x060b14, 0.4);
+    const ambientLight = new THREE.AmbientLight(0x182438, 0.55);
     scene.add(ambientLight);
 
-    // =========================================================================
-    // LAYER 1: Photorealistic PBR Earth & Atmosphere
-    // =========================================================================
-    const earthGroup = new THREE.Group();
-    scene.add(earthGroup);
-    earthGroupRef.current = earthGroup;
-
-    // Earth Surface Sphere with custom Day/Night Terminator & Ocean Specular Shader using NASA Blue Marble
+    // 5. Authentic NASA Blue Marble Earth Shader Sphere (R = 10.0)
     const texLoader = new THREE.TextureLoader();
     const dayTex = texLoader.load("/assets/generated/earth-blue-marble-2048.jpg");
-    const nightTex = texLoader.load("/assets/generated/earth-lights-2048.png");
-    const specTex = texLoader.load("/assets/generated/earth-specular-2048.jpg");
-    const cloudsTex = texLoader.load("/assets/generated/earth-clouds-1024.png");
+    dayTex.colorSpace = THREE.SRGBColorSpace;
+    dayTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-    const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 128, 128);
+    const nightTex = texLoader.load("/assets/generated/earth-lights-2048.png");
+    nightTex.colorSpace = THREE.SRGBColorSpace;
+
+    const specTex = texLoader.load("/assets/generated/earth-specular-2048.jpg");
+
+    const cloudsTex = texLoader.load("/assets/generated/earth-clouds-1024.png");
+    cloudsTex.colorSpace = THREE.SRGBColorSpace;
+
+    const earthGeo = new THREE.SphereGeometry(EARTH_R, 96, 96);
     const earthMat = new THREE.ShaderMaterial({
       uniforms: {
         tDay: { value: dayTex },
@@ -157,21 +198,21 @@ export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({
           float dayFactor = smoothstep(-0.15, 0.20, sunDot);
 
           // Ocean specular highlight (sun glint)
-          if (sunDot > 0.0 && specFactor > 0.08) {
+          if (sunDot > 0.0 && specFactor > 0.05) {
             vec3 halfVector = normalize(sunDirection + viewDir);
-            float spec = pow(max(dot(worldNormal, halfVector), 0.0), 28.0);
-            dayColor.rgb += vec3(0.9, 0.96, 1.0) * spec * specFactor * 1.4;
+            float spec = pow(max(dot(worldNormal, halfVector), 0.0), 32.0);
+            dayColor.rgb += vec3(0.9, 0.96, 1.0) * spec * specFactor * 1.5;
           }
 
           // Night city light scatter
-          vec3 nightGlow = nightColor.rgb * vec3(1.0, 0.85, 0.6) * 1.8;
+          vec3 nightGlow = nightColor.rgb * vec3(1.0, 0.85, 0.6) * 2.2;
 
           // Combine day & night
           vec3 surface = mix(nightGlow, dayColor.rgb, dayFactor);
 
           // Atmospheric Rayleigh limb scattering
           float fresnel = 1.0 - max(dot(viewDir, worldNormal), 0.0);
-          float limb = pow(fresnel, 3.8) * max(sunDot * 0.6 + 0.4, 0.2);
+          float limb = pow(fresnel, 3.8) * max(sunDot * 0.6 + 0.4, 0.25);
           vec3 atmosphereColor = vec3(0.48, 0.77, 0.98);
           vec3 finalColor = mix(surface, atmosphereColor, limb * 0.85);
 
@@ -180,23 +221,11 @@ export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({
       `,
     });
     const earthMesh = new THREE.Mesh(earthGeo, earthMat);
-    earthGroup.add(earthMesh);
+    scene.add(earthMesh);
+    earthMeshRef.current = earthMesh;
 
-    // Cloud Layer Sphere (Semi-transparent authentic NASA cloud texture)
-    const cloudsGeo = new THREE.SphereGeometry(EARTH_RADIUS + 0.5, 96, 96);
-    const cloudsMat = new THREE.MeshBasicMaterial({
-      map: cloudsTex,
-      transparent: true,
-      opacity: 0.4,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const cloudsMesh = new THREE.Mesh(cloudsGeo, cloudsMat);
-    earthGroup.add(cloudsMesh);
-    cloudsMeshRef.current = cloudsMesh;
-
-    // Rayleigh Atmospheric Scattering Outer Halo
-    const haloGeo = new THREE.SphereGeometry(EARTH_RADIUS + 3.8, 64, 64);
+    // 6. Atmospheric Rayleigh Outer Halo (radius: 10.35)
+    const haloGeo = new THREE.SphereGeometry(EARTH_R * 1.035, 64, 64);
     const haloMat = new THREE.ShaderMaterial({
       uniforms: {
         glowColor: { value: new THREE.Color(0x7cc4fa) },
@@ -213,7 +242,7 @@ export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({
         varying vec3 vNormal;
         void main() {
           float intensity = pow(0.72 - dot(vNormal, vec3(0, 0, 1.0)), 3.2);
-          gl_FragColor = vec4(glowColor, intensity * 0.65);
+          gl_FragColor = vec4(glowColor, intensity * 0.75);
         }
       `,
       side: THREE.BackSide,
@@ -223,192 +252,67 @@ export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({
     const haloMesh = new THREE.Mesh(haloGeo, haloMat);
     scene.add(haloMesh);
 
-    // =========================================================================
-    // LAYER 2: Real-time Satellite Fleet & Orbital Splines
-    // =========================================================================
-    const satellitesGroup = new THREE.Group();
-    scene.add(satellitesGroup);
-    satellitesGroupRef.current = satellitesGroup;
-
-    PRESEEDED_SATELLITES.forEach((sat) => {
-      // 3D Orbital Spline Curve around Earth
-      const orbitPoints: THREE.Vector3[] = [];
-      const orbitRadius = EARTH_RADIUS + (sat.altitudeKm / 824) * 8.5;
-      const incRad = THREE.MathUtils.degToRad(sat.inclinationDeg);
-
-      for (let i = 0; i <= 96; i++) {
-        const u = (i / 96) * Math.PI * 2;
-        const x = Math.cos(u) * orbitRadius;
-        const y = Math.sin(u) * Math.sin(incRad) * orbitRadius;
-        const z = Math.sin(u) * Math.cos(incRad) * orbitRadius;
-        orbitPoints.push(new THREE.Vector3(x, y, z));
-      }
-      const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPoints);
-      const orbitLine = new THREE.Line(
-        orbitGeo,
-        new THREE.LineBasicMaterial({
-          color: 0x7cc4fa,
-          transparent: true,
-          opacity: 0.35,
-        })
-      );
-      satellitesGroup.add(orbitLine);
-
-      // Satellite 3D Marker Body
-      const satMarker = new THREE.Group();
-      satMarker.name = sat.id;
-
-      // Center gold foil bus
-      const busGeo = new THREE.BoxGeometry(0.8, 0.8, 1.4);
-      const busMat = new THREE.MeshStandardMaterial({ color: 0xffd700, roughness: 0.2, metalness: 0.8 });
-      const bus = new THREE.Mesh(busGeo, busMat);
-      satMarker.add(bus);
-
-      // Solar Wings
-      const wingGeo = new THREE.BoxGeometry(3.6, 0.05, 0.7);
-      const wingMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3, metalness: 0.5 });
-      const wings = new THREE.Mesh(wingGeo, wingMat);
-      satMarker.add(wings);
-
-      // Outer Beacon Ring
-      const beaconRing = new THREE.Mesh(
-        new THREE.RingGeometry(1.6, 2.0, 24),
-        new THREE.MeshBasicMaterial({ color: 0x7cc4fa, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
-      );
-      satMarker.add(beaconRing);
-
-      satMarker.position.copy(orbitPoints[0]);
-      satellitesGroup.add(satMarker);
-    });
-
-    // Sensor Frustum (Viewing Cone for Stage 2 Intercept)
-    const frustumGeo = new THREE.ConeGeometry(8, 18, 4, 1, true);
-    const frustumMat = new THREE.MeshBasicMaterial({
-      color: 0x7cc4fa,
-      wireframe: true,
+    // 7. Cloud Layer Sphere (radius: 10.05)
+    const cloudGeo = new THREE.SphereGeometry(EARTH_R * 1.005, 64, 64);
+    const cloudMat = new THREE.MeshBasicMaterial({
+      map: cloudsTex,
       transparent: true,
-      opacity: 0.25,
-    });
-    const sensorFrustum = new THREE.Mesh(frustumGeo, frustumMat);
-    sensorFrustum.visible = false;
-    scene.add(sensorFrustum);
-    sensorFrustumRef.current = sensorFrustum;
-
-    // =========================================================================
-    // LAYER 3: 8 Global Methane Investigation Markers
-    // =========================================================================
-    const markersGroup = new THREE.Group();
-    earthGroup.add(markersGroup);
-    markersGroupRef.current = markersGroup;
-
-    const statusColors: Record<string, number> = {
-      ACTIVE_LEAK: 0xff5722,
-      MITIGATION_PENDING: 0x38bdf8,
-      VERIFIED_RESOLVED: 0x10b981,
-      CANDIDATE_ANOMALY: 0xffb020,
-    };
-
-    PRESEEDED_INVESTIGATIONS.forEach((inv) => {
-      const pos = latLonToVector3(inv.coords[0], inv.coords[1], EARTH_RADIUS + 0.4);
-      const invGroup = new THREE.Group();
-      invGroup.name = inv.id;
-      invGroup.position.copy(pos);
-      invGroup.lookAt(pos.clone().multiplyScalar(1.2));
-
-      const col = statusColors[inv.status] || 0xffb020;
-
-      // Vertical Telemetry Stem
-      const stemGeo = new THREE.CylinderGeometry(0.12, 0.12, 2.4, 8);
-      const stemMat = new THREE.MeshBasicMaterial({ color: col });
-      const stem = new THREE.Mesh(stemGeo, stemMat);
-      stem.position.set(0, 1.2, 0);
-      invGroup.add(stem);
-
-      // Beacon Head Badge
-      const headGeo = new THREE.SphereGeometry(0.7, 16, 16);
-      const headMat = new THREE.MeshBasicMaterial({ color: col });
-      const head = new THREE.Mesh(headGeo, headMat);
-      head.position.set(0, 2.4, 0);
-      invGroup.add(head);
-
-      // Radar Surface Ripple Ring
-      const rippleGeo = new THREE.RingGeometry(1.2, 1.8, 32);
-      const rippleMat = new THREE.MeshBasicMaterial({
-        color: col,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.7,
-      });
-      const ripple = new THREE.Mesh(rippleGeo, rippleMat);
-      invGroup.add(ripple);
-
-      markersGroup.add(invGroup);
-    });
-
-    // =========================================================================
-    // LAYER 5: Ground Target & Volumetric Plume (Spectral Dive Target)
-    // =========================================================================
-    const groundPlumeGroup = new THREE.Group();
-    const targetPos = latLonToVector3(43.6532, 51.1601, EARTH_RADIUS + 0.15); // Mangystau
-    groundPlumeGroup.position.copy(targetPos);
-    groundPlumeGroup.lookAt(targetPos.clone().multiplyScalar(1.2));
-    earthGroup.add(groundPlumeGroup);
-    groundPlumeGroupRef.current = groundPlumeGroup;
-
-    // High-Resolution Basemap Orthophoto Quad
-    const basemapTex = texLoader.load("/assets/generated/basemap-mangystau-optical.webp");
-    basemapTex.minFilter = THREE.LinearFilter;
-    const groundQuadMat = new THREE.MeshBasicMaterial({
-      map: basemapTex,
-      transparent: true,
-      opacity: 0.0, // Fades in on spectral dive
+      opacity: showClouds ? 0.35 : 0.0,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const groundQuad = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), groundQuadMat);
-    groundPlumeGroup.add(groundQuad);
-    groundQuadRef.current = groundQuad;
+    const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+    cloudsMeshRef.current = cloudMesh;
+    scene.add(cloudMesh);
 
-    // 3D Volumetric Methane Particle Plume (Advected along 248° wind vector)
-    const particleCount = 600;
-    const particleGeo = new THREE.BufferGeometry();
-    const particlePositions = new Float32Array(particleCount * 3);
-    const particleColors = new Float32Array(particleCount * 3);
+    // 8. Ground Quad Group for Focused Case High-Res Orthophoto
+    const groundQuadGroup = new THREE.Group();
+    groundQuadGroupRef.current = groundQuadGroup;
+    scene.add(groundQuadGroup);
 
-    const rampPalette = [
-      new THREE.Color(0x1a1034), // 0: Background
-      new THREE.Color(0x5b1a6b), // 1: Low
-      new THREE.Color(0xb3345a), // 2: Mid
-      new THREE.Color(0xf0702b), // 3: Orange
-      new THREE.Color(0xffe27a), // 4: Yellow
-      new THREE.Color(0xfff8e1), // 5: Hot white
-    ];
+    // 9. Groups for Orbits, Satellites, and Case Markers
+    const orbitsGroup = new THREE.Group();
+    orbitsGroupRef.current = orbitsGroup;
+    scene.add(orbitsGroup);
 
-    for (let p = 0; p < particleCount; p++) {
-      particlePositions[p * 3] = (Math.random() - 0.5) * 0.2;
-      particlePositions[p * 3 + 1] = (Math.random() - 0.5) * 0.2;
-      particlePositions[p * 3 + 2] = 0.15;
+    const satellitesGroup = new THREE.Group();
+    satellitesGroupRef.current = satellitesGroup;
+    scene.add(satellitesGroup);
 
-      const c = rampPalette[Math.min(5, Math.floor(Math.random() * 6))];
-      particleColors[p * 3] = c.r;
-      particleColors[p * 3 + 1] = c.g;
-      particleColors[p * 3 + 2] = c.b;
-    }
-    particleGeo.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
-    particleGeo.setAttribute("color", new THREE.BufferAttribute(particleColors, 3));
+    const markersGroup = new THREE.Group();
+    markersGroupRef.current = markersGroup;
+    scene.add(markersGroup);
 
-    const particleMat = new THREE.PointsMaterial({
-      size: 0.22,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.85,
-    });
-    const plumeParticles = new THREE.Points(particleGeo, particleMat);
-    groundPlumeGroup.add(plumeParticles);
-    plumeParticlesRef.current = plumeParticles;
+    // 10. Mouse Drag Event Handlers for Free Globe Rotation
+    const handleMouseDown = (e: MouseEvent) => {
+      isDragging.current = true;
+      previousMousePosition.current = { x: e.clientX, y: e.clientY };
+    };
 
-    // =========================================================================
-    // Raycasting for Interactive Satellite & Marker Clicking
-    // =========================================================================
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isDragging.current) return;
+      const deltaX = e.clientX - previousMousePosition.current.x;
+      const deltaY = e.clientY - previousMousePosition.current.y;
+      previousMousePosition.current = { x: e.clientX, y: e.clientY };
+
+      globeSpherical.current.theta -= deltaX * 0.005;
+      globeSpherical.current.phi = Math.max(0.1, Math.min(Math.PI - 0.1, globeSpherical.current.phi - deltaY * 0.005));
+
+      targetCamPos.current.setFromSpherical(globeSpherical.current);
+      targetLookAt.current.set(0, 0, 0);
+    };
+
+    const handleMouseUp = () => {
+      isDragging.current = false;
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      globeSpherical.current.radius = Math.max(13.0, Math.min(65.0, globeSpherical.current.radius + e.deltaY * 0.03));
+      targetCamPos.current.setFromSpherical(globeSpherical.current);
+    };
+
+    // Raycast on Click to Select Case Marker or Click Globe
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
 
@@ -416,116 +320,70 @@ export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({
       const rect = renderer.domElement.getBoundingClientRect();
       mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
       raycaster.setFromCamera(mouse, camera);
 
-      // Check click on investigations
-      const hitMarkers = raycaster.intersectObjects(markersGroup.children, true);
-      if (hitMarkers.length > 0) {
-        const topObj = hitMarkers[0].object;
-        let p: THREE.Object3D | null = topObj;
-        while (p && !p.name) p = p.parent;
-        if (p && p.name) {
-          const inv = PRESEEDED_INVESTIGATIONS.find((i) => i.id === p!.name);
-          if (inv) onSelectInvestigation(inv);
-          return;
+      // Check case markers first
+      if (markersGroupRef.current) {
+        const markerHits = raycaster.intersectObjects(markersGroupRef.current.children, true);
+        if (markerHits.length > 0) {
+          const hitObj = markerHits[0].object;
+          const caseId = (hitObj as any).userData?.caseId || (hitObj.parent as any)?.userData?.caseId;
+          if (caseId) {
+            selectCase(caseId);
+            return;
+          }
         }
       }
 
-      // Check click on satellites
-      const hitSats = raycaster.intersectObjects(satellitesGroup.children, true);
-      if (hitSats.length > 0) {
-        const topObj = hitSats[0].object;
-        let p: THREE.Object3D | null = topObj;
-        while (p && !p.name) p = p.parent;
-        if (p && p.name) {
-          const sat = PRESEEDED_SATELLITES.find((s) => s.id === p!.name);
-          if (sat) onSelectSatellite(sat);
-          return;
+      // Check globe intersection for coordinate picking
+      const globeHits = raycaster.intersectObject(earthMesh);
+      if (globeHits.length > 0) {
+        const hitPoint = globeHits[0].point;
+        const [lat, lon] = vector3ToLatLon(hitPoint);
+        if (onGlobeClickCoords) {
+          onGlobeClickCoords(lat, lon);
         }
       }
     };
 
-    renderer.domElement.addEventListener("click", handleClick);
+    const domEl = renderer.domElement;
+    domEl.addEventListener("mousedown", handleMouseDown);
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    domEl.addEventListener("wheel", handleWheel, { passive: false });
+    domEl.addEventListener("click", handleClick);
 
-    // =========================================================================
-    // Animation & Render Loop
-    // =========================================================================
-    let animId: number;
-    let clock = 0;
+    // 11. Animation Loop with Subtle Idle Rotation
+    let animId = 0;
+    const clock = new THREE.Clock();
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
-      const currentMode = cameraModeRef.current;
-      const currentWarp = timeWarpRef.current;
-      clock += 0.016 * currentWarp;
+      clock.getDelta();
 
-      // 1. Rotate Cloud Layer & Earth Surface slowly in Global / Intercept mode
-      if (earthGroupRef.current && currentMode !== "SPECTRAL_DIVE_GROUND") {
-        earthGroupRef.current.rotation.y += 0.00015 * currentWarp;
-      }
-      if (cloudsMeshRef.current && currentMode !== "SPECTRAL_DIVE_GROUND") {
-        cloudsMeshRef.current.rotation.y += 0.00035 * currentWarp;
+      // Idle auto-rotation when user is not dragging and no specific case is selected
+      if (!isDragging.current && !selectedCaseId) {
+        globeSpherical.current.theta += 0.0006 * (timeWarpMultiplier === 300 ? 5 : timeWarpMultiplier === 60 ? 2 : 1);
+        targetCamPos.current.setFromSpherical(globeSpherical.current);
       }
 
-      // Hide 3D marker stems during ground dive so they don't block the facility orthophoto
-      if (markersGroupRef.current) {
-        markersGroupRef.current.visible = currentMode !== "SPECTRAL_DIVE_GROUND";
+      // Subtle atmospheric cloud drift
+      if (cloudsMeshRef.current && showClouds) {
+        cloudsMeshRef.current.rotation.y += 0.0001;
       }
 
-      // 2. Propagate Satellites along Orbits
-      if (satellitesGroupRef.current) {
-        satellitesGroupRef.current.children.forEach((child) => {
-          if (child instanceof THREE.Group && child.name) {
-            const sat = PRESEEDED_SATELLITES.find((s) => s.id === child.name);
-            if (sat) {
-              const u = (clock * (1 / sat.orbitPeriodMin) * 2.5 + sat.phaseOffset) % (Math.PI * 2);
-              const r = EARTH_RADIUS + (sat.altitudeKm / 824) * 8.5;
-              const incRad = THREE.MathUtils.degToRad(sat.inclinationDeg);
-              const sx = Math.cos(u) * r;
-              const sy = Math.sin(u) * Math.sin(incRad) * r;
-              const sz = Math.sin(u) * Math.cos(incRad) * r;
-              child.position.set(sx, sy, sz);
+      // Damped camera movement (0.08 smoothing)
+      currentCamPos.current.lerp(targetCamPos.current, 0.08);
+      currentLookAt.current.lerp(targetLookAt.current, 0.08);
 
-              // Update sensor frustum if this is Sentinel-5P in intercept mode
-              if (sat.id === "SAT-S5P" && sensorFrustumRef.current && currentMode === "INTERCEPT_SATELLITE") {
-                sensorFrustumRef.current.position.set(sx * 0.92, sy * 0.92, sz * 0.92);
-                sensorFrustumRef.current.lookAt(0, 0, 0);
-                sensorFrustumRef.current.visible = true;
-              }
-            }
-          }
-        });
-      }
-
-      // 3. Advect 3D Methane Plume Particles (Wind: 248° WSW)
-      if (plumeParticlesRef.current && currentMode === "SPECTRAL_DIVE_GROUND") {
-        const posAttr = plumeParticlesRef.current.geometry.attributes.position as THREE.BufferAttribute;
-        const positions = posAttr.array as Float32Array;
-
-        for (let i = 0; i < particleCount; i++) {
-          const idx = i * 3;
-          // Drift along 248° vector (dx < 0, dy < 0)
-          positions[idx] -= 0.018 + (i % 5) * 0.002;
-          positions[idx + 1] -= 0.012 + (i % 7) * 0.002;
-
-          // Reset when boundary reached
-          if (positions[idx] < -3.5 || positions[idx + 1] < -3.0) {
-            positions[idx] = (Math.random() - 0.5) * 0.15;
-            positions[idx + 1] = (Math.random() - 0.5) * 0.15;
-          }
-        }
-        posAttr.needsUpdate = true;
-      }
-
-      // 4. Smooth Damped Camera Interpolation (GSAP style ease-out)
-      camera.position.lerp(targetCamPos.current, 0.045);
-      currentLookAt.current.lerp(targetLookAt.current, 0.045);
+      camera.position.copy(currentCamPos.current);
       camera.lookAt(currentLookAt.current);
 
-      // Report current altitude to HUD
-      const camDist = camera.position.distanceTo(currentLookAt.current);
-      const estAlt = Math.max(2.1, (camDist - EARTH_RADIUS) * 65);
-      onAltitudeChange(estAlt);
+      // Altitude readout for header
+      const dist = camera.position.length();
+      const altKm = ((dist - EARTH_R) / EARTH_R) * 6378.137;
+      setAltitude(Math.max(10, Math.round(altKm)));
 
       renderer.render(scene, camera);
     };
@@ -540,95 +398,306 @@ export const PlanetaryStage: React.FC<PlanetaryStageProps> = ({
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+
     window.addEventListener("resize", handleResize);
 
     return () => {
-      window.removeEventListener("resize", handleResize);
-      renderer.domElement.removeEventListener("click", handleClick);
       cancelAnimationFrame(animId);
-      if (mountRef.current && renderer.domElement) {
-        mountRef.current.removeChild(renderer.domElement);
+      domEl.removeEventListener("mousedown", handleMouseDown);
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+      domEl.removeEventListener("wheel", handleWheel);
+      domEl.removeEventListener("click", handleClick);
+      window.removeEventListener("resize", handleResize);
+      if (container.contains(domEl)) {
+        container.removeChild(domEl);
       }
       renderer.dispose();
     };
   }, []);
 
-  // Update Camera Targets based on Camera Mode & Selection
+  // Update Ground Target Reticle & 3D Volumetric Plume when Case is Selected
   useEffect(() => {
-    if (!groundQuadRef.current || !sensorFrustumRef.current) return;
-    const groundMat = groundQuadRef.current.material as THREE.MeshBasicMaterial;
+    if (!groundQuadGroupRef.current) return;
+    const group = groundQuadGroupRef.current;
+    while (group.children.length > 0) group.remove(group.children[0]);
 
-    if (cameraMode === "GLOBAL") {
-      if (selectedInvestigation) {
-        const targetPos = latLonToVector3(
-          selectedInvestigation.coords[0],
-          selectedInvestigation.coords[1],
-          EARTH_RADIUS * 2.6
-        );
-        targetCamPos.current.set(targetPos.x, targetPos.y + 20, targetPos.z);
-        targetLookAt.current.set(0, 0, 0);
-      } else {
-        targetCamPos.current.set(0, 45, 270);
-        targetLookAt.current.set(0, 0, 0);
+    if (!selectedCaseId) return;
+
+    const activeCase = cases.find((c) => c.case_id === selectedCaseId);
+    if (!activeCase) return;
+
+    const pos = latLonToVector3(activeCase.lat, activeCase.lon, EARTH_R + 0.03);
+    const normal = pos.clone().normalize();
+
+    // 1. Tactical Surface Targeting Reticle (Dual Concentric Rings)
+    const isResolved = activeCase.stage === "FOLLOW_UP" && activeCase.followup?.verdict === "VERIFIED_STOPPED";
+    const reticleColor = isResolved ? 0x10B981 : 0xFF5722;
+
+    const reticleGroup = new THREE.Group();
+    reticleGroup.position.copy(pos);
+    reticleGroup.lookAt(pos.clone().add(normal));
+
+    const innerRingGeo = new THREE.RingGeometry(0.28, 0.36, 32);
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: reticleColor,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
+    reticleGroup.add(innerRing);
+
+    const outerRingGeo = new THREE.RingGeometry(0.48, 0.54, 32);
+    const outerRingMat = new THREE.MeshBasicMaterial({
+      color: reticleColor,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.45,
+    });
+    const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+    reticleGroup.add(outerRing);
+
+    group.add(reticleGroup);
+
+    // 2. 3D Volumetric Methane Particle Plume (Advected along ERA5 Wind Vector)
+    if (!isResolved) {
+      const particleCount = 450;
+      const particleGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(particleCount * 3);
+      const colors = new Float32Array(particleCount * 3);
+
+      const magmaPalette = [
+        new THREE.Color(0x1a1034), // 0: Ambient baseline
+        new THREE.Color(0x5b1a6b), // 1: Low concentration
+        new THREE.Color(0xb3345a), // 2: Mid plume
+        new THREE.Color(0xf0702b), // 3: Core dispersion
+        new THREE.Color(0xffe27a), // 4: High enhancement
+        new THREE.Color(0xfff8e1), // 5: Point source emitter
+      ];
+
+      const windDirDeg = activeCase.challenge?.era5_wind_dir_deg ?? 248.0;
+      // Convert meteorological wind direction (direction wind comes from) to downwind vector
+      const downwindAngleRad = ((windDirDeg + 180) % 360) * (Math.PI / 180);
+      const windSpeed = Math.max(1.5, Math.min(8.0, activeCase.challenge?.era5_wind_speed_ms ?? 3.5));
+
+      for (let p = 0; p < particleCount; p++) {
+        // Distance along plume centerline (0 to 1.8 units)
+        const dist = Math.pow(Math.random(), 0.8) * (1.2 + windSpeed * 0.12);
+        // Plume spread increases with distance (turbulent Gaussian dispersion)
+        const spread = (dist * 0.28 + 0.05) * (Math.random() - 0.5);
+        const alt = Math.random() * 0.15 + 0.02;
+
+        const px = Math.cos(downwindAngleRad) * dist - Math.sin(downwindAngleRad) * spread;
+        const py = Math.sin(downwindAngleRad) * dist + Math.cos(downwindAngleRad) * spread;
+        const pz = alt;
+
+        positions[p * 3] = px;
+        positions[p * 3 + 1] = py;
+        positions[p * 3 + 2] = pz;
+
+        // Color based on proximity to emitter core (hot white at source -> crimson/magenta at edge)
+        const proximity = Math.max(0, 1.0 - dist / 1.8);
+        const colIdx = Math.min(5, Math.floor(proximity * 5.9));
+        const c = magmaPalette[colIdx];
+        colors[p * 3] = c.r;
+        colors[p * 3 + 1] = c.g;
+        colors[p * 3 + 2] = c.b;
       }
-      groundMat.opacity = 0.0;
-      sensorFrustumRef.current.visible = false;
-    } else if (cameraMode === "INTERCEPT_SATELLITE") {
-      // Stage 2: Ride Sentinel-5P (or selected satellite) at altitude
-      const activeSat = selectedSat || PRESEEDED_SATELLITES[0];
-      const orbitRadius = EARTH_RADIUS + (activeSat.altitudeKm / 824) * 8.5;
-      const incRad = THREE.MathUtils.degToRad(activeSat.inclinationDeg);
-      const u = activeSat.phaseOffset;
-      const sx = Math.cos(u) * orbitRadius;
-      const sy = Math.sin(u) * Math.sin(incRad) * orbitRadius;
-      const sz = Math.sin(u) * Math.cos(incRad) * orbitRadius;
 
-      // Position camera just behind and above satellite
-      targetCamPos.current.set(sx * 1.15, sy * 1.15, sz * 1.15);
-      targetLookAt.current.set(sx * 0.7, sy * 0.7, sz * 0.7); // Looking down to Earth surface
-      groundMat.opacity = 0.15;
-    } else if (cameraMode === "SPECTRAL_DIVE_GROUND") {
-      // Stage 3 & 4: Deep dive into Mangystau wellhead (or selected investigation)
-      const lat = selectedInvestigation ? selectedInvestigation.coords[0] : 43.6532;
-      const lon = selectedInvestigation ? selectedInvestigation.coords[1] : 51.1601;
-      const targetPos = latLonToVector3(lat, lon, EARTH_RADIUS);
-      const normal = targetPos.clone().normalize();
-      targetCamPos.current.copy(targetPos).add(normal.multiplyScalar(4.5));
-      targetLookAt.current.copy(targetPos);
+      particleGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      particleGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
 
-      // Fade in high-res basemap orthophoto
-      groundMat.opacity = 0.95;
-      sensorFrustumRef.current.visible = false;
+      const particleMat = new THREE.PointsMaterial({
+        size: 0.12,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const plumePoints = new THREE.Points(particleGeo, particleMat);
+      reticleGroup.add(plumePoints);
     }
-  }, [cameraMode, selectedSat, selectedInvestigation]);
+  }, [selectedCaseId, cases]);
 
-  // Update Falsification Lens Material Properties
+  // Update Orbits & Satellites via Real SGP4 Telemetry
   useEffect(() => {
-    if (!groundQuadRef.current) return;
-    const groundMat = groundQuadRef.current.material as THREE.MeshBasicMaterial;
-    const texLoader = new THREE.TextureLoader();
+    if (!orbitsGroupRef.current || !satellitesGroupRef.current) return;
+    const orbitsGroup = orbitsGroupRef.current;
+    const satsGroup = satellitesGroupRef.current;
 
-    if (falsificationLens === "OPTICAL") {
-      groundMat.map = texLoader.load(
-        selectedInvestigation?.basemapImage || "/assets/generated/basemap-mangystau-optical.webp"
-      );
-    } else if (falsificationLens === "SWIR_CH4") {
-      groundMat.map = texLoader.load(
-        selectedInvestigation?.activePlumeImage || "/assets/generated/evidence-plume-active.webp"
-      );
-    } else if (falsificationLens === "VERIFICATION_SPLIT") {
-      groundMat.map = texLoader.load(
-        selectedInvestigation?.resolvedPlumeImage || "/assets/generated/evidence-plume-resolved.webp"
-      );
-    }
-    groundMat.needsUpdate = true;
-  }, [falsificationLens, selectedInvestigation]);
+    // Clear old children
+    while (orbitsGroup.children.length > 0) orbitsGroup.remove(orbitsGroup.children[0]);
+    while (satsGroup.children.length > 0) satsGroup.remove(satsGroup.children[0]);
+
+    if (!showOrbits) return;
+
+    const nowSimulated = new Date(Date.now() + simulationTimeOffsetSec * 1000);
+
+    satellites.forEach((satData) => {
+      try {
+        const satrec = satellite.twoline2satrec(satData.tle_line1, satData.tle_line2);
+
+        // 1. Full 95-minute 3D orbital trajectory curve (120 points)
+        const curvePoints: THREE.Vector3[] = [];
+        for (let m = -45; m <= 50; m += 2) {
+          const t = new Date(nowSimulated.getTime() + m * 60 * 1000);
+          const pv = satellite.propagate(satrec, t);
+          if (pv.position && typeof pv.position !== "boolean") {
+            const gmst = satellite.gstime(t);
+            const gd = satellite.eciToGeodetic(pv.position as any, gmst);
+            const lat = satellite.degreesLat(gd.latitude);
+            const lon = satellite.degreesLong(gd.longitude);
+            const alt = gd.height;
+            const r = EARTH_R + (alt / 6378.137) * EARTH_R;
+            curvePoints.push(latLonToVector3(lat, lon, r));
+          }
+        }
+
+        if (curvePoints.length > 10) {
+          const orbitGeo = new THREE.BufferGeometry().setFromPoints(curvePoints);
+          const orbitMat = new THREE.LineBasicMaterial({
+            color: satData.code === "S5P" ? 0x7cc4fa : 0x38bdf8,
+            transparent: true,
+            opacity: 0.5,
+          });
+          const orbitLine = new THREE.Line(orbitGeo, orbitMat);
+          orbitsGroup.add(orbitLine);
+        }
+
+        // 2. Current SGP4 Position
+        const curPv = satellite.propagate(satrec, nowSimulated);
+        if (curPv.position && typeof curPv.position !== "boolean") {
+          const gmst = satellite.gstime(nowSimulated);
+          const gd = satellite.eciToGeodetic(curPv.position as any, gmst);
+          const lat = satellite.degreesLat(gd.latitude);
+          const lon = satellite.degreesLong(gd.longitude);
+          const alt = gd.height;
+          const r = EARTH_R + (alt / 6378.137) * EARTH_R;
+
+          const sat3DPos = latLonToVector3(lat, lon, r);
+          const surfacePos = latLonToVector3(lat, lon, EARTH_R);
+
+          // Spacecraft Model (Gold foil bus + dark blue solar wings)
+          const satMeshGroup = new THREE.Group();
+          satMeshGroup.position.copy(sat3DPos);
+
+          const bodyGeo = new THREE.OctahedronGeometry(0.18);
+          const bodyMat = new THREE.MeshStandardMaterial({
+            color: 0xffd700,
+            roughness: 0.2,
+            metalness: 0.9,
+          });
+          const body = new THREE.Mesh(bodyGeo, bodyMat);
+          satMeshGroup.add(body);
+
+          // Solar wings
+          const wingGeo = new THREE.BoxGeometry(0.65, 0.02, 0.12);
+          const wingMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3, metalness: 0.6 });
+          const wing = new THREE.Mesh(wingGeo, wingMat);
+          satMeshGroup.add(wing);
+
+          // Outer Beacon Ring
+          const beaconRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.24, 0.32, 24),
+            new THREE.MeshBasicMaterial({ color: 0x7cc4fa, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+          );
+          satMeshGroup.add(beaconRing);
+
+          (satMeshGroup as any).userData = { satId: satData.norad_id.toString() };
+          satsGroup.add(satMeshGroup);
+
+          // Vertical Nadir Drop-Line to Earth
+          const dropGeo = new THREE.BufferGeometry().setFromPoints([sat3DPos, surfacePos]);
+          const dropMat = new THREE.LineBasicMaterial({
+            color: 0x7cc4fa,
+            transparent: true,
+            opacity: 0.35,
+          });
+          const dropLine = new THREE.Line(dropGeo, dropMat);
+          satsGroup.add(dropLine);
+
+          // Sub-satellite surface footprint ring
+          const ringGeo = new THREE.RingGeometry(0.25, 0.35, 24);
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: 0x7cc4fa,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.45,
+          });
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+          ring.position.copy(surfacePos);
+          ring.lookAt(new THREE.Vector3(0, 0, 0));
+          satsGroup.add(ring);
+        }
+      } catch (err) {
+        console.error("SGP4 propagate error for satellite:", satData.code, err);
+      }
+    });
+  }, [satellites, showOrbits, simulationTimeOffsetSec]);
+
+  // Update Semantic Case Markers on Globe
+  useEffect(() => {
+    if (!markersGroupRef.current) return;
+    const group = markersGroupRef.current;
+    while (group.children.length > 0) group.remove(group.children[0]);
+
+    cases.forEach((c) => {
+      const pos = latLonToVector3(c.lat, c.lon, EARTH_R + 0.05);
+      const isSelected = c.case_id === selectedCaseId;
+
+      // Color coding strictly by WorkflowStage
+      let markerColor = 0xffb020; // Amber: SCREENING / CONFIRMATION
+      if (c.stage === "CHALLENGE" || c.stage === "HUMAN_REVIEW") {
+        markerColor = 0xff5722; // Flame Orange: CHALLENGE / REVIEW
+      } else if (c.stage === "ACTION_RECORDED" || (c.stage === "FOLLOW_UP" && c.followup?.verdict !== "VERIFIED_STOPPED")) {
+        markerColor = 0x38bdf8; // Sky Blue: DISPATCHED / MONITOR
+      } else if (c.stage === "FOLLOW_UP" && c.followup?.verdict === "VERIFIED_STOPPED") {
+        markerColor = 0x10b981; // Crisp Emerald: VERIFIED_STOPPED
+      }
+
+      const markerObj = new THREE.Group();
+      markerObj.position.copy(pos);
+
+      // Core Target Dot
+      const coreGeo = new THREE.SphereGeometry(isSelected ? 0.22 : 0.14, 16, 16);
+      const coreMat = new THREE.MeshBasicMaterial({ color: markerColor });
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      markerObj.add(core);
+
+      // Radar Beacon Ring
+      const ringGeo = new THREE.RingGeometry(isSelected ? 0.32 : 0.22, isSelected ? 0.44 : 0.28, 24);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: markerColor,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: isSelected ? 0.85 : 0.55,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.lookAt(new THREE.Vector3(0, 0, 0));
+      markerObj.add(ring);
+
+      (markerObj as any).userData = { caseId: c.case_id };
+      (core as any).userData = { caseId: c.case_id };
+
+      group.add(markerObj);
+    });
+  }, [cases, selectedCaseId]);
 
   return (
     <div
       ref={mountRef}
-      className="eyes-canvas-container"
-      aria-label="3D Living Planetary Telemetry Engine"
+      style={{
+        width: "100%",
+        height: "100%",
+        position: "absolute",
+        top: 0,
+        left: 0,
+        overflow: "hidden",
+        cursor: "grab",
+      }}
     />
   );
 };
